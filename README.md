@@ -1,93 +1,221 @@
-# Framework
+# 📊 SensorScope Analytics
 
+**Comprehensive Multi-Sensor Data Analysis Platform**
 
+SensorScope Analytics is a powerful, user-friendly data analysis platform designed for exploring, analyzing, and visualizing sensor data collected from laboratory and industrial environments. Built with Streamlit, it provides an intuitive interface for data scientists, engineers, and researchers to gain insights from their multi-sensor datasets.
 
-## Getting started
+## 🚀 Features
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+- **🔍 Database Explorer**: Browse and explore multiple database tables with interactive schema viewing
+- **📈 Statistical Analysis**: Generate comprehensive statistical insights with automated data profiling
+- **🔎 Custom SQL Queries**: Execute custom queries with a safe, user-friendly interface
+- **📊 Interactive Visualizations**: Create dynamic charts, graphs, and plots using Plotly
+- **👥 Team Collaboration**: Built for 4-person team collaboration with shared database access
+- **🛡️ Security**: Safe query execution with built-in SQL injection protection
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+## 🏗️ Project Structure
 
 ```
-cd existing_repo
-git remote add origin https://gitlab.ibr.cs.tu-bs.de/cm-courses/codas-project-course/groups/2025-ss/group-1/framework.git
-git branch -M main
-git push -uf origin main
+framework/
+├── app.py                 # Main Streamlit application
+├── pages/                 # Multi-page application modules
+│   ├── __init__.py
+│   ├── database_explorer.py
+│   ├── table_statistics.py
+│   ├── query_interface.py
+│   ├── data_visualization.py
+│   └── team_info.py
+├── requirements.txt       # Python dependencies
+├── .env.example          # Environment configuration template
+└── README.md             # This file
 ```
 
-## Integrate with your tools
+## 🛠️ Installation & Setup
 
-- [ ] [Set up project integrations](https://gitlab.ibr.cs.tu-bs.de/cm-courses/codas-project-course/groups/2025-ss/group-1/framework/-/settings/integrations)
+### Prerequisites
 
-## Collaborate with your team
+- Python 3.8 or higher
+- SQLite database file with sensor data
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+### Step 1: Clone the Repository
 
-## Test and Deploy
+```bash
+git clone <your-repository-url>
+cd framework
+```
 
-Use the built-in continuous integration in GitLab.
+### Step 2: Create Virtual Environment (Recommended)
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+```bash
+# Create virtual environment
+python -m venv venv
 
-***
+# Activate virtual environment
+# On macOS/Linux:
+source venv/bin/activate
+# On Windows:
+venv\Scripts\activate
+```
 
-# Editing this README
+### Step 3: Install Dependencies
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+```bash
+pip install -r requirements.txt
+```
 
-## Suggestions for a good README
+### Step 4: Configure Database Connection
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+```bash
+# Copy the example environment file
+cp .env.example .env
 
-## Name
-Choose a self-explaining name for your project.
+# Edit .env file and update the DATABASE_PATH
+# Point it to your SQLite database file
+nano .env  # or use your preferred editor
+```
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+**Example .env configuration:**
+```env
+DATABASE_PATH=path/to/your/sensor_data.db
+DB_TIMEOUT=30
+DB_CHECK_SAME_THREAD=False
+```
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+### Step 5: Run the Application
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+```bash
+streamlit run app.py
+```
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+The application will open in your default web browser at `http://localhost:8501`
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+## 📋 Usage Guide
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+### Home Dashboard
+- View database overview with table counts and statistics
+- Quick access to all application features
+- Database connection status monitoring
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+### Database Explorer
+- Browse all available tables in your database
+- View table schemas and column information
+- Sample data preview with customizable row limits
+- Interactive table selection and exploration
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+### Table Statistics
+- Comprehensive statistical analysis of selected tables
+- Automated data profiling with column information
+- Distribution plots and correlation analysis
+- Support for both numerical and categorical data
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+### Query Interface
+- Safe SQL query execution with built-in security
+- Pre-defined query examples for common operations
+- Interactive query builder with table schema reference
+- Export query results as CSV files
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+### Data Visualization
+- Interactive chart creation with multiple chart types:
+  - Line charts and time series
+  - Bar charts and histograms
+  - Scatter plots and 3D visualizations
+  - Box plots and correlation heatmaps
+- Dynamic column selection and filtering
+- Responsive, publication-ready charts
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+## 🗄️ Database Requirements
 
-## License
-For open source projects, say how it is licensed.
+Your SQLite database should contain sensor data with the following characteristics:
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+- **Tables**: Multiple tables representing different sensor types or measurement categories
+- **Columns**: Mix of numerical (sensor readings) and categorical (sensor IDs, locations) data
+- **Time Series**: Timestamp columns for temporal analysis (recommended)
+- **Data Quality**: Clean, consistent data format for optimal analysis
+
+## 👥 Team Collaboration
+
+This platform is designed for collaborative analysis:
+
+1. **Shared Database**: All team members access the same SQLite database
+2. **Version Control**: Application code is version controlled for team development
+3. **Reproducible Analysis**: Query history and visualization configurations can be shared
+4. **Role-Based Access**: Different team members can focus on different analysis aspects
+
+## 🔧 Customization
+
+### Adding New Analysis Pages
+
+1. Create a new Python file in the `pages/` directory
+2. Implement a `show()` function with your analysis logic
+3. Import and add the page to `app.py`
+
+### Database Configuration
+
+- Modify database connection settings in `.env`
+- Adjust timeout and connection parameters as needed
+- Support for multiple database files through configuration
+
+### Styling and Branding
+
+- Custom CSS can be added to `app.py`
+- Logo and branding elements can be customized
+- Theme colors and layouts are configurable
+
+## 🚨 Troubleshooting
+
+### Common Issues
+
+**Database Connection Error**:
+- Verify the database file exists at the specified path
+- Check file permissions and accessibility
+- Ensure the database is not locked by another process
+
+**Import Errors**:
+- Confirm all dependencies are installed: `pip install -r requirements.txt`
+- Check Python version compatibility (3.8+)
+- Verify virtual environment is activated
+
+**Performance Issues**:
+- Large datasets may require pagination or sampling
+- Consider database indexing for complex queries
+- Monitor memory usage for statistical computations
+
+### Getting Help
+
+1. Check the console output for detailed error messages
+2. Verify database schema compatibility
+3. Review the Team Info page for project context
+4. Contact your team members for collaborative debugging
+
+## 📈 Development Roadmap
+
+- [ ] **Enhanced Security**: Advanced user authentication and role management
+- [ ] **Real-time Monitoring**: Live sensor data streaming capabilities
+- [ ] **Machine Learning**: Integrated ML models for predictive analysis
+- [ ] **Report Generation**: Automated report creation and scheduling
+- [ ] **Data Export**: Enhanced export capabilities for various formats
+- [ ] **Mobile Responsiveness**: Optimized mobile and tablet experience
+
+## 🤝 Contributing
+
+This is a collaborative project developed by a 4-person team. For contributions:
+
+1. Follow the established code structure and naming conventions
+2. Test all database interactions thoroughly
+3. Document new features and analysis methods
+4. Coordinate with team members before major changes
+
+## 📄 License
+
+This project is developed for academic and research purposes as part of a collaborative sensor analysis study.
+
+## 🏆 Acknowledgments
+
+- Built with [Streamlit](https://streamlit.io/) for the web interface
+- Powered by [Plotly](https://plotly.com/) for interactive visualizations
+- Database analysis using [Pandas](https://pandas.pydata.org/) and [SQLite](https://sqlite.org/)
+- Team collaboration facilitated through modern data science practices
+
+---
+
+**SensorScope Analytics** - *Empowering sensor data analysis through collaborative intelligence* 🚀
