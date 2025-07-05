@@ -313,20 +313,29 @@ def display_analysis_results(df_pca, df_scaled, df_temporal, kmeans, pca, params
     
     st.subheader("📊 Analysis Results")
     
-    # Create tabs for different views
-    tab1, tab2, tab3, tab4 = st.tabs(["📈 PCA Visualizations", "⏱️ Timeline Analysis", "📊 Pattern Analysis", "📋 Summary"])
+    # Display all analysis sections in sequence
+    create_pca_visualizations(df_pca, pca, params)
     
-    with tab1:
-        create_pca_visualizations(df_pca, pca, params)
+    st.divider()
     
-    with tab2:
-        create_timeline_visualizations(df_pca, params)
+    create_timeline_visualizations(df_pca, params)
     
-    with tab3:
-        create_pattern_analysis(df_pca, df_temporal, params)
+    st.divider()
     
-    with tab4:
-        create_summary_analysis(df_pca, df_temporal, params)
+    create_pattern_analysis(df_pca, df_temporal, params)
+    
+    st.divider()
+    
+    # Get feature names for detailed analysis
+    feature_names = [col for col in df_scaled.columns 
+                    if col not in ['hour', 'day_of_week', 'is_weekend', 'day_of_period']]
+    
+    # Detailed cluster characteristics analysis
+    cluster_stats = analyze_cluster_characteristics_detailed(df_pca, df_scaled, df_temporal, kmeans, feature_names)
+    
+    st.divider()
+    
+    create_summary_analysis(df_pca, df_temporal, params)
 
 def create_pca_visualizations(df_pca, pca, params):
     """Create PCA scatter plots using Plotly."""
@@ -580,4 +589,365 @@ def create_summary_analysis(df_pca, df_temporal, params):
         {"Parameter": "Working Hours Only", "Value": "Yes" if params['working_hours_only'] else "No"},
         {"Parameter": "Exclude Weekends", "Value": "Yes" if params['exclude_weekends'] else "No"}
     ])
-    st.dataframe(params_df, use_container_width=True, hide_index=True) 
+    st.dataframe(params_df, use_container_width=True, hide_index=True)
+
+def analyze_cluster_characteristics_detailed(df_pca, df_scaled, df_temporal, kmeans, feature_names=None, cluster_names=None):
+    """
+    Comprehensive analysis of cluster characteristics including temporal patterns, 
+    statistical summaries, and sensor value distributions.
+    """
+    
+    st.subheader("🔬 Detailed Cluster Analysis")
+    
+    # Get unique clusters
+    unique_clusters = sorted(df_pca['cluster'].unique())
+    n_clusters = len(unique_clusters)
+    
+    # Initialize results dictionary
+    cluster_stats = {}
+    
+    # Get feature names (exclude temporal features added during clustering)
+    if feature_names is None:
+        sensor_features = [col for col in df_scaled.columns 
+                         if col not in ['hour', 'day_of_week', 'is_weekend', 'day_of_period']]
+        feature_names = sensor_features
+    
+    # Overview metrics
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        st.metric("Clusters Analyzed", n_clusters)
+    with col2:
+        st.metric("Sensor Features", len(feature_names))
+    with col3:
+        st.metric("Total Data Points", f"{len(df_pca):,}")
+    with col4:
+        period = f"{df_pca.index.min().strftime('%Y-%m-%d')} to {df_pca.index.max().strftime('%Y-%m-%d')}"
+        st.metric("Analysis Period", period)
+    
+    # Create expandable sections for each cluster
+    for cluster_id in unique_clusters:
+        cluster_data = df_pca[df_pca['cluster'] == cluster_id]
+        cluster_scaled = df_scaled.loc[cluster_data.index]
+        
+        # Get cluster name or use default
+        cluster_name = cluster_names.get(cluster_id, f"Cluster {cluster_id}") if cluster_names else f"Cluster {cluster_id}"
+        
+        with st.expander(f"🎯 {cluster_name} - Detailed Analysis", expanded=False):
+            
+            # Basic statistics
+            n_points = len(cluster_data)
+            percentage = (n_points / len(df_pca)) * 100
+            
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                st.metric("Data Points", f"{n_points:,}")
+            with col2:
+                st.metric("Percentage", f"{percentage:.1f}%")
+            with col3:
+                # Time range
+                start_time = cluster_data.index.min()
+                end_time = cluster_data.index.max()
+                duration = end_time - start_time
+                st.metric("Duration", str(duration))
+            
+            # Temporal characteristics
+            st.markdown("**⏰ Temporal Characteristics**")
+            
+            # Hour distribution
+            hours = pd.Series(cluster_data.index.hour)
+            most_common_hours = hours.value_counts().head(3)
+            hour_text = ', '.join([f'{h}:00 ({c} times)' for h, c in most_common_hours.items()])
+            st.write(f"• **Most active hours:** {hour_text}")
+            
+            # Day of week distribution  
+            days = pd.Series(cluster_data.index.dayofweek)
+            day_names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+            day_counts = days.value_counts().sort_index()
+            day_distribution = ', '.join([f'{day_names[d]}: {count}' for d, count in day_counts.items() if count > 0])
+            st.write(f"• **Day distribution:** {day_distribution}")
+            
+            # Weekend vs weekday
+            is_weekend = days.isin([5, 6])  # Saturday=5, Sunday=6
+            weekday_count = sum(~is_weekend)
+            weekend_count = sum(is_weekend)
+            st.write(f"• **Weekday points:** {weekday_count}, **Weekend points:** {weekend_count}")
+            
+            # Sensor characteristics
+            st.markdown("**🌡️ Sensor Characteristics**")
+            
+            sensor_stats = {}
+            sensor_data = []
+            
+            for feature in feature_names:
+                if feature in cluster_scaled.columns:
+                    values = cluster_scaled[feature]
+                    
+                    stats = {
+                        'mean': values.mean(),
+                        'std': values.std(),
+                        'min': values.min(), 
+                        'max': values.max(),
+                        'median': values.median(),
+                        'q25': values.quantile(0.25),
+                        'q75': values.quantile(0.75)
+                    }
+                    
+                    sensor_stats[feature] = stats
+                    
+                    sensor_data.append({
+                        'Feature': feature,
+                        'Mean': f"{stats['mean']:.3f}",
+                        'Std': f"{stats['std']:.3f}",
+                        'Min': f"{stats['min']:.3f}",
+                        'Max': f"{stats['max']:.3f}",
+                        'Median': f"{stats['median']:.3f}"
+                    })
+            
+            if sensor_data:
+                sensor_df = pd.DataFrame(sensor_data)
+                st.dataframe(sensor_df, use_container_width=True, hide_index=True)
+            
+            # Cluster distinctiveness (compared to overall mean)
+            st.markdown("**🎯 Cluster Distinctiveness**")
+            overall_means = df_scaled[feature_names].mean()
+            overall_stds = df_scaled[feature_names].std()
+            
+            distinctive_features = []
+            for feature in feature_names:
+                if feature in cluster_scaled.columns:
+                    cluster_mean = sensor_stats[feature]['mean']
+                    z_score = (cluster_mean - overall_means[feature]) / overall_stds[feature]
+                    
+                    if abs(z_score) > 1.0:  # More than 1 standard deviation away
+                        direction = "↑ HIGH" if z_score > 0 else "↓ LOW"
+                        distinctive_features.append(f"**{feature}:** {direction} ({z_score:+.2f}σ)")
+            
+            if distinctive_features:
+                st.write("Notable deviations from overall average:")
+                for feature in distinctive_features[:5]:  # Show top 5
+                    st.write(f"• {feature}")
+            else:
+                st.write("• No significant deviations from overall average")
+            
+            # Store results
+            cluster_stats[cluster_id] = {
+                'name': cluster_name,
+                'basic_stats': {
+                    'n_points': n_points,
+                    'percentage': percentage,
+                    'start_time': start_time,
+                    'end_time': end_time,
+                    'duration': duration
+                },
+                'temporal_stats': {
+                    'most_common_hours': most_common_hours.to_dict(),
+                    'day_distribution': day_counts.to_dict(), 
+                    'weekday_count': weekday_count,
+                    'weekend_count': weekend_count
+                },
+                'sensor_stats': sensor_stats,
+                'distinctive_features': distinctive_features
+            }
+    
+    # Create comprehensive visualizations
+    create_cluster_visualizations(cluster_stats, df_pca, df_scaled, feature_names)
+    
+    return cluster_stats
+
+def create_cluster_visualizations(cluster_stats, df_pca, df_scaled, feature_names):
+    """Create comprehensive visualizations of cluster characteristics using Plotly."""
+    
+    st.subheader("📊 Cluster Characteristics Visualizations")
+    
+    cluster_ids = list(cluster_stats.keys())
+    n_clusters = len(cluster_ids)
+    
+    # 1. Cluster sizes and durations
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        # Cluster sizes
+        sizes = [cluster_stats[cid]['basic_stats']['n_points'] for cid in cluster_ids]
+        cluster_labels = [f"Cluster {cid}" for cid in cluster_ids]
+        
+        fig = px.bar(
+            x=cluster_labels,
+            y=sizes,
+            title="Cluster Sizes",
+            labels={'x': 'Cluster', 'y': 'Number of Data Points'},
+            color=cluster_labels,
+            color_discrete_sequence=TAB10_COLORS
+        )
+        
+        # Add percentage labels
+        total_points = sum(sizes)
+        for i, (size, label) in enumerate(zip(sizes, cluster_labels)):
+            fig.add_annotation(
+                x=i, y=size,
+                text=f"{size:,}<br>({size/total_points*100:.1f}%)",
+                showarrow=False,
+                yshift=10
+            )
+        
+        st.plotly_chart(fig, use_container_width=True)
+    
+    with col2:
+        # Cluster durations
+        durations = []
+        for cluster_id in cluster_ids:
+            cluster_data = df_pca[df_pca['cluster'] == cluster_id]
+            if len(cluster_data) > 1:
+                duration = (cluster_data.index.max() - cluster_data.index.min()).total_seconds() / 3600  # hours
+            else:
+                duration = 0
+            durations.append(duration)
+        
+        fig = px.bar(
+            x=cluster_labels,
+            y=durations,
+            title="Cluster Duration (Hours)",
+            labels={'x': 'Cluster', 'y': 'Duration (Hours)'},
+            color=cluster_labels,
+            color_discrete_sequence=TAB10_COLORS
+        )
+        st.plotly_chart(fig, use_container_width=True)
+    
+    # 2. Temporal patterns
+    st.markdown("**⏰ Temporal Pattern Analysis**")
+    
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        # Hour distribution heatmap
+        hour_data = []
+        for cluster_id in cluster_ids:
+            cluster_data = df_pca[df_pca['cluster'] == cluster_id]
+            hour_counts = pd.Series(cluster_data.index.hour).value_counts()
+            
+            for hour in range(24):
+                count = hour_counts.get(hour, 0)
+                hour_data.append({
+                    'Cluster': f"Cluster {cluster_id}",
+                    'Hour': hour,
+                    'Count': count
+                })
+        
+        hour_df = pd.DataFrame(hour_data)
+        
+        # Create pivot table for heatmap
+        hour_pivot = hour_df.pivot(index='Cluster', columns='Hour', values='Count').fillna(0)
+        
+        fig = px.imshow(
+            hour_pivot.values,
+            x=hour_pivot.columns,
+            y=hour_pivot.index,
+            title="Hourly Activity Patterns",
+            labels={'x': 'Hour of Day', 'y': 'Cluster', 'color': 'Activity Count'},
+            color_continuous_scale='viridis'
+        )
+        st.plotly_chart(fig, use_container_width=True)
+    
+    with col2:
+        # Weekend vs Weekday distribution
+        weekday_counts = [cluster_stats[cid]['temporal_stats']['weekday_count'] for cid in cluster_ids]
+        weekend_counts = [cluster_stats[cid]['temporal_stats']['weekend_count'] for cid in cluster_ids]
+        
+        fig = go.Figure()
+        fig.add_trace(go.Bar(
+            name='Weekday',
+            x=cluster_labels,
+            y=weekday_counts,
+            marker_color=TAB10_COLORS[0]
+        ))
+        fig.add_trace(go.Bar(
+            name='Weekend',
+            x=cluster_labels,
+            y=weekend_counts,
+            marker_color=TAB10_COLORS[1]
+        ))
+        
+        fig.update_layout(
+            title="Weekday vs Weekend Distribution",
+            xaxis_title="Cluster",
+            yaxis_title="Number of Data Points",
+            barmode='group'
+        )
+        st.plotly_chart(fig, use_container_width=True)
+    
+    # 3. Feature analysis
+    st.markdown("**🌡️ Sensor Feature Analysis**")
+    
+    # Calculate feature means for each cluster
+    feature_data = []
+    for cluster_id in cluster_ids:
+        cluster_data = df_pca[df_pca['cluster'] == cluster_id]
+        cluster_scaled = df_scaled.loc[cluster_data.index]
+        
+        for feature in feature_names:
+            if feature in cluster_scaled.columns:
+                mean_val = cluster_scaled[feature].mean()
+                feature_data.append({
+                    'Cluster': f"Cluster {cluster_id}",
+                    'Feature': feature,
+                    'Mean_Value': mean_val
+                })
+    
+    feature_df = pd.DataFrame(feature_data)
+    
+    # Feature heatmap
+    feature_pivot = feature_df.pivot(index='Cluster', columns='Feature', values='Mean_Value')
+    
+    fig = px.imshow(
+        feature_pivot.values,
+        x=feature_pivot.columns,
+        y=feature_pivot.index,
+        title="Feature Means by Cluster (Scaled Values)",
+        labels={'x': 'Features', 'y': 'Cluster', 'color': 'Scaled Value'},
+        color_continuous_scale='RdBu_r'
+    )
+    fig.update_xaxes(tickangle=45)
+    st.plotly_chart(fig, use_container_width=True)
+    
+    # Top variable features
+    feature_variability = {}
+    for feature in feature_names:
+        feature_values = feature_df[feature_df['Feature'] == feature]['Mean_Value'].values
+        feature_variability[feature] = np.std(feature_values)
+    
+    top_features = sorted(feature_variability.items(), key=lambda x: x[1], reverse=True)[:4]
+    
+    if len(top_features) >= 2:
+        col1, col2 = st.columns(2)
+        
+        for idx, (feature, _) in enumerate(top_features[:2]):
+            with col1 if idx == 0 else col2:
+                feature_subset = feature_df[feature_df['Feature'] == feature]
+                
+                fig = px.bar(
+                    feature_subset,
+                    x='Cluster',
+                    y='Mean_Value',
+                    title=f'{feature} by Cluster',
+                    color='Cluster',
+                    color_discrete_sequence=TAB10_COLORS
+                )
+                fig.update_layout(showlegend=False)
+                st.plotly_chart(fig, use_container_width=True)
+        
+        if len(top_features) >= 4:
+            col1, col2 = st.columns(2)
+            
+            for idx, (feature, _) in enumerate(top_features[2:4]):
+                with col1 if idx == 0 else col2:
+                    feature_subset = feature_df[feature_df['Feature'] == feature]
+                    
+                    fig = px.bar(
+                        feature_subset,
+                        x='Cluster',
+                        y='Mean_Value',
+                        title=f'{feature} by Cluster',
+                        color='Cluster',
+                        color_discrete_sequence=TAB10_COLORS
+                    )
+                    fig.update_layout(showlegend=False)
+                    st.plotly_chart(fig, use_container_width=True) 
