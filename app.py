@@ -79,8 +79,8 @@ def main():
         
         selected = option_menu(
             menu_title="Navigation",
-            options=["Home", "Database Explorer", "Table Statistics", "Query Interface", "Data Visualization", "Team Info"],
-            icons=["house", "database", "bar-chart", "terminal", "graph-up", "people"],
+            options=["Home", "Database Explorer", "Table Statistics", "Query Interface", "Data Visualization", "Task Analysis", "Team Info"],
+            icons=["house", "database", "bar-chart", "terminal", "graph-up", "search", "people"],
             menu_icon="cast",
             default_index=0,
             styles={
@@ -146,6 +146,8 @@ def main():
         show_query_interface()
     elif selected == "Data Visualization":
         show_data_visualization()
+    elif selected == "Task Analysis":
+        show_task_analysis()
     elif selected == "Team Info":
         show_team_info()
 
@@ -244,6 +246,14 @@ def show_data_visualization():
         data_visualization.show()
     except Exception as e:
         st.error(f"Error loading Data Visualization: {str(e)}")
+        st.code(str(e))
+
+def show_task_analysis():
+    try:
+        from modules import task_analysis
+        task_analysis.show()
+    except Exception as e:
+        st.error(f"Error loading Task Analysis: {str(e)}")
         st.code(str(e))
 
 def show_team_info():
