@@ -9,6 +9,8 @@ import plotly.express as px
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
 import os
 from dotenv import load_dotenv
 from datetime import datetime, timedelta
@@ -42,9 +44,11 @@ TABLES_SCHEMA = {
     }
 }
 
-def get_date_range_for_sensor_data(conn, default_days=7):
-    """Get appropriate date range for sensor measurements (2021-2022 data)"""
+
+def get_date_range_for_table(conn, default_days=30):
+    """Get appropriate date range for measurements table"""
     try:
+        # Get data range from measurements table
         date_query = "SELECT MIN(timestamp) as min_date, MAX(timestamp) as max_date FROM measurements"
         date_df = pd.read_sql_query(date_query, conn)
         
@@ -52,21 +56,23 @@ def get_date_range_for_sensor_data(conn, default_days=7):
             min_date = pd.to_datetime(date_df['min_date'].iloc[0]).date()
             max_date = pd.to_datetime(date_df['max_date'].iloc[0]).date()
             
-            # Default to last week of available data
+            # Default to last month of available data
             default_start = max_date - timedelta(days=default_days)
             if default_start < min_date:
                 default_start = min_date
                 
             return min_date, max_date, default_start, max_date
         else:
-            # Fallback for 2021-2022 sensor data range
-            return datetime(2021, 1, 1).date(), datetime(2022, 12, 31).date(), datetime(2022, 12, 24).date(), datetime(2022, 12, 31).date()
+            # Fallback for empty data - use 2021-2022 range
+            return datetime(2021, 1, 1).date(), datetime(2022, 12, 31).date(), datetime(2022, 12, 1).date(), datetime(2022, 12, 31).date()
     except:
-        return datetime(2021, 1, 1).date(), datetime(2022, 12, 31).date(), datetime(2022, 12, 24).date(), datetime(2022, 12, 31).date()
+        # Fallback dates for 2021-2022
+        return datetime(2021, 1, 1).date(), datetime(2022, 12, 31).date(), datetime(2022, 12, 1).date(), datetime(2022, 12, 31).date()
+
 
 def show():
-    st.header("📊 Data Visualization")
-    st.markdown("Create interactive visualizations from your sensor data.")
+    st.header("Exploratory Data Analysis")
+    st.markdown("Explore and Visulize trends, patterns, and irregularites to better understand the data")
     
     db_path = os.getenv('DATABASE_PATH', 'sensor_data.db')
     
@@ -77,202 +83,40 @@ def show():
     try:
         conn = sqlite3.connect(db_path)
         
-        # Get all tables
+        # Get available tables
         cursor = conn.cursor()
         cursor.execute("SELECT name FROM sqlite_master WHERE type='table';")
-        tables = [table[0] for table in cursor.fetchall()]
+        available_tables = [table[0] for table in cursor.fetchall()]
         
-        if not tables:
+        if not available_tables:
             st.warning("No tables found in the database.")
             conn.close()
             return
         
         # Table selection
-        selected_table = st.selectbox("Select a table for visualization:", tables)
+        st.subheader("🎯 Table Selection")
+        table_options = [t for t in TABLES_SCHEMA.keys() if t in available_tables]
         
-        if selected_table:
-            # First, get table schema to identify date columns
-            cursor.execute(f"PRAGMA table_info({selected_table})")
-            columns_info = cursor.fetchall()
-            all_columns = [col[1] for col in columns_info]
-            
-            # Get a small sample to identify datetime columns
-            sample_df = pd.read_sql_query(f"SELECT * FROM {selected_table} LIMIT 100", conn)
-            
-            if sample_df.empty:
-                st.warning("No data found in this table.")
-                conn.close()
-                return
-            
-            # Identify potential datetime columns
-            datetime_cols = []
-            for col in all_columns:
-                try:
-                    pd.to_datetime(sample_df[col].dropna().iloc[:10])
-                    datetime_cols.append(col)
-                except:
-                    pass
-            
-            # Date filtering section
-            st.subheader("📅 Date Range Selection")
-            
-            if not datetime_cols:
-                st.warning("No datetime columns detected. Loading recent data only...")
-                # Load limited data without date filtering
-                df = pd.read_sql_query(f"SELECT * FROM {selected_table} LIMIT 10000", conn)
-            else:
-                col1, col2, col3 = st.columns(3)
-                
-                with col1:
-                    date_column = st.selectbox("Select date column:", datetime_cols)
-                
-                with col2:
-                    time_period = st.selectbox(
-                        "Time period:",
-                        ["1 Hour", "6 Hours", "1 Day", "1 Week", "1 Month"],
-                        index=2  # Default to 1 Day
-                    )
-                
-                with col3:
-                    # Get min/max dates from the table
-                    date_query = f"SELECT MIN({date_column}) as min_date, MAX({date_column}) as max_date FROM {selected_table}"
-                    date_range_df = pd.read_sql_query(date_query, conn)
-                    
-                    if not date_range_df.empty and date_range_df['min_date'].iloc[0]:
-                        min_date = pd.to_datetime(date_range_df['min_date'].iloc[0]).date()
-                        max_date = pd.to_datetime(date_range_df['max_date'].iloc[0]).date()
-                        
-                        start_date = st.date_input(
-                            "Start date:",
-                            value=max_date - pd.Timedelta(days=1),  # Default to yesterday
-                            min_value=min_date,
-                            max_value=max_date
-                        )
-                    else:
-                        start_date = st.date_input("Start date:")
-                
-                # Calculate end date based on time period
-                start_datetime = pd.Timestamp(start_date)
-                if time_period == "1 Hour":
-                    end_date = start_datetime + pd.Timedelta(hours=1)
-                elif time_period == "6 Hours":
-                    end_date = start_datetime + pd.Timedelta(hours=6)
-                elif time_period == "1 Day":
-                    end_date = start_datetime + pd.Timedelta(days=1)
-                elif time_period == "1 Week":
-                    end_date = start_datetime + pd.Timedelta(weeks=1)
-                elif time_period == "1 Month":
-                    end_date = start_datetime + pd.Timedelta(days=30)
-                
-                # Validate date range (max 1 month)
-                if (end_date - start_datetime).days > 31:
-                    st.error("⚠️ Date range cannot exceed 1 month. Please select a shorter period.")
-                    return
-                
-                st.info(f"📊 Loading data from {start_date} to {end_date.date()} ({time_period})")
-                
-                # Load filtered data
-                query = f"""
-                SELECT * FROM {selected_table} 
-                WHERE {date_column} >= '{start_date}' 
-                AND {date_column} < '{end_date}'
-                ORDER BY {date_column}
-                LIMIT 50000
-                """
-                
-                with st.spinner("Loading filtered data..."):
-                    df = pd.read_sql_query(query, conn)
-                
-                if df.empty:
-                    st.warning(f"No data found for the selected date range ({start_date} to {end_date.date()})")
-                    return
-                
-                st.success(f"✅ Loaded {len(df):,} records for visualization")
-            
-            # Get column information from loaded data
-            numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
-            categorical_cols = df.select_dtypes(include=['object']).columns.tolist()
-            
-            # Update datetime columns based on actual data
-            datetime_cols_actual = df.select_dtypes(include=['datetime64']).columns.tolist()
-            for col in df.columns:
-                if col not in datetime_cols_actual:
-                    try:
-                        pd.to_datetime(df[col].dropna().iloc[:10])
-                        datetime_cols_actual.append(col)
-                    except:
-                        pass
-            datetime_cols = datetime_cols_actual
-            
-            st.subheader("Chart Configuration")
-            
-            # Chart type selection
-            chart_types = [
-                "Line Chart", "Bar Chart", "Scatter Plot", "Histogram", 
-                "Box Plot", "Heatmap", "Time Series", "3D Scatter"
-            ]
-            
-            selected_chart = st.selectbox("Select chart type:", chart_types)
-            
-            # Chart-specific configurations
-            if selected_chart == "Line Chart":
-                create_line_chart(df, numeric_cols, categorical_cols, datetime_cols)
-            
-            elif selected_chart == "Bar Chart":
-                create_bar_chart(df, numeric_cols, categorical_cols)
-            
-            elif selected_chart == "Scatter Plot":
-                create_scatter_plot(df, numeric_cols, categorical_cols)
-            
-            elif selected_chart == "Histogram":
-                create_histogram(df, numeric_cols)
-            
-            elif selected_chart == "Box Plot":
-                create_box_plot(df, numeric_cols, categorical_cols)
-            
-            elif selected_chart == "Heatmap":
-                create_heatmap(df, numeric_cols)
-            
-            elif selected_chart == "Time Series":
-                create_time_series(df, numeric_cols, datetime_cols)
-            
-            elif selected_chart == "3D Scatter":
-                create_3d_scatter(df, numeric_cols, categorical_cols)
-        
-        # Display sensor database overview
-        with st.expander("🔬 Sensor Database Overview", expanded=False):
-            st.markdown("**Available Sensor Types:**")
-            for table_name, schema in TABLES_SCHEMA.items():
-                if table_name in tables and table_name != 'measurements':
-                    st.markdown(f"**{table_name.upper()}:** {schema['description']}")
-                    metrics_display = ', '.join([f"`{m}`" for m in schema['metrics']])
-                    st.markdown(f"Key metrics: {metrics_display}")
-                    st.markdown("---")
-        
-        # Sensor selection
-        st.subheader("�� Sensor Selection")
-        sensor_options = [t for t in TABLES_SCHEMA.keys() if t in tables and t != 'measurements']
-        
-        if not sensor_options:
-            st.error("No sensor tables found in database.")
+        if not table_options:
+            st.error("Expected sensor tables not found in database.")
             conn.close()
             return
         
-        selected_sensor = st.selectbox("Choose sensor for visualization:", sensor_options)
-        
-        # Date filtering with 2021-2022 awareness
+        selected_table = st.selectbox("Choose table to explore:", table_options)
+
+        # Date filtering for all tables (via measurements join)
         st.subheader("📅 Date Filtering")
         
-        min_date, max_date, default_start, default_end = get_date_range_for_sensor_data(conn)
+        min_date, max_date, default_start, default_end = get_date_range_for_table(conn)
         
-        col1, col2, col3 = st.columns(3)
+        col1, col2 = st.columns(2)
         with col1:
             start_date = st.date_input(
                 "Start Date:",
                 value=default_start,
                 min_value=min_date,
                 max_value=max_date,
-                key="viz_start_date"
+                key="db_start_date"
             )
         
         with col2:
@@ -281,33 +125,8 @@ def show():
                 value=default_end,
                 min_value=min_date,
                 max_value=max_date,
-                key="viz_end_date"
+                key="db_end_date"
             )
-        
-        with col3:
-            time_period = st.selectbox(
-                "Quick Select:",
-                ["Custom", "Last 7 Days", "Last Month", "Dec 2022", "All 2022", "All 2021"],
-                key="viz_period"
-            )
-        
-        # Handle quick select periods
-        if time_period != "Custom":
-            if time_period == "Last 7 Days":
-                start_date = max_date - timedelta(days=7)
-                end_date = max_date
-            elif time_period == "Last Month":
-                start_date = max_date - timedelta(days=30)
-                end_date = max_date
-            elif time_period == "Dec 2022":
-                start_date = datetime(2022, 12, 1).date()
-                end_date = datetime(2022, 12, 31).date()
-            elif time_period == "All 2022":
-                start_date = datetime(2022, 1, 1).date()
-                end_date = datetime(2022, 12, 31).date()
-            elif time_period == "All 2021":
-                start_date = datetime(2021, 1, 1).date()
-                end_date = datetime(2021, 12, 31).date()
         
         # Validate date range
         if start_date > end_date:
@@ -317,224 +136,488 @@ def show():
         
         date_diff = (end_date - start_date).days
         if date_diff > 31:
-            st.warning(f"⚠️ Date range is {date_diff} days. Large ranges may affect performance.")
+            st.warning(f"⚠️ Date range is {date_diff} days. Consider a shorter range for better performance.")
+        # Build query based on selected table
+        if selected_table == 'measurements':
+            query = f"""
+            SELECT * FROM measurements 
+            WHERE timestamp >= '{start_date}' 
+            AND timestamp <= '{end_date} 23:59:59'
+            ORDER BY timestamp DESC
+            
+            """
+            # LIMIT 10000
+        else:
+            # Join with measurements table for date filtering
+            schema = TABLES_SCHEMA[selected_table]
+            join_col = schema['join_col']
+            
+            query = f"""
+            SELECT s.*, m.timestamp, m.node_id
+            FROM {selected_table} s
+            JOIN measurements m ON s.{join_col} = m.id
+            WHERE m.timestamp >= '{start_date}'
+            AND m.timestamp <= '{end_date} 23:59:59'
+            ORDER BY m.timestamp DESC
+            
+            """
+            #LIMIT 10000
         
-        # Build sensor data query with join to measurements
-        schema = TABLES_SCHEMA[selected_sensor]
-        join_col = schema['join_col']
+        # Execute query and display results
+        st.subheader(f"📊 {selected_table.title()} Data")
         
-        query = f"""
-        SELECT s.*, m.timestamp, m.node_id
-        FROM {selected_sensor} s
-        JOIN measurements m ON s.{join_col} = m.id
-        WHERE m.timestamp >= '{start_date}'
-        AND m.timestamp <= '{end_date} 23:59:59'
-        ORDER BY m.timestamp DESC
-        LIMIT 50000
-        """
-        
-        with st.spinner("Loading sensor data..."):
-            sensor_df = pd.read_sql_query(query, conn)
-        
-        if sensor_df.empty:
-            st.warning("No data found for the selected sensor and date range.")
-            conn.close()
-            return
-        
-        st.success("✅ Loaded sensor data")
-        
-        # Get column information from sensor data
-        numeric_cols = sensor_df.select_dtypes(include=[np.number]).columns.tolist()
-        categorical_cols = sensor_df.select_dtypes(include=['object']).columns.tolist()
-        
-        # Update datetime columns based on actual data
-        datetime_cols_actual = sensor_df.select_dtypes(include=['datetime64']).columns.tolist()
-        for col in sensor_df.columns:
-            if col not in datetime_cols_actual:
-                try:
-                    pd.to_datetime(sensor_df[col].dropna().iloc[:10])
-                    datetime_cols_actual.append(col)
-                except:
-                    pass
-        datetime_cols = datetime_cols_actual
-        
-        st.subheader("Sensor Data")
-        st.write(sensor_df.head())
-        
-        st.subheader("Chart Configuration")
-        
-        # Chart type selection
-        chart_types = [
-            "Line Chart", "Bar Chart", "Scatter Plot", "Histogram", 
-            "Box Plot", "Heatmap", "Time Series", "3D Scatter"
-        ]
-        
-        selected_chart = st.selectbox("Select chart type:", chart_types)
-        
-        # Chart-specific configurations
-        if selected_chart == "Line Chart":
-            create_line_chart(sensor_df, numeric_cols, categorical_cols, datetime_cols)
-        
-        elif selected_chart == "Bar Chart":
-            create_bar_chart(sensor_df, numeric_cols, categorical_cols)
-        
-        elif selected_chart == "Scatter Plot":
-            create_scatter_plot(sensor_df, numeric_cols, categorical_cols)
-        
-        elif selected_chart == "Histogram":
-            create_histogram(sensor_df, numeric_cols)
-        
-        elif selected_chart == "Box Plot":
-            create_box_plot(sensor_df, numeric_cols, categorical_cols)
-        
-        elif selected_chart == "Heatmap":
-            create_heatmap(sensor_df, numeric_cols)
-        
-        elif selected_chart == "Time Series":
-            create_time_series(sensor_df, numeric_cols, datetime_cols)
-        
-        elif selected_chart == "3D Scatter":
-            create_3d_scatter(sensor_df, numeric_cols, categorical_cols)
-        
+        try:
+            with st.spinner("Loading data..."):
+                df = pd.read_sql_query(query, conn)
+                nodes = [9, 12, 10, 6, 8, 11, 7]
+                df = df[df['node_id'].isin(nodes)]
+            if df.empty:
+                st.warning(f"No data found in {selected_table} for the selected date range.")
+            else:
+                # Display metrics
+                col1, col2, col3, col4 = st.columns(4)
+                with col1:
+                    st.metric("Records Found", f"{len(df):,}")
+                with col2:
+                    st.metric("Columns", len(df.columns))
+                with col3:
+                    st.metric("Null Values", int(df.isna().sum().sum()))
+                with col4:
+                    unique_nodes = df['node_id'].nunique() if 'node_id' in df.columns else 0
+                    st.metric("Unique Nodes", unique_nodes)
+                
+
+                # --------------------------------------
+                # 🧮 Correlation Adjustment Section
+                # --------------------------------------
+
+                excluded_cols = {'timestamp', 'measurement_id', 'local_id', 'id', 'node_id'}
+                candidate_features = [col for col in df.columns if col not in excluded_cols and pd.api.types.is_numeric_dtype(df[col])]
+
+                st.subheader("🧮 Correlation Adjustment")
+
+                # Let user pick multiple features
+                features_to_correct = st.multiselect("Select features to apply correction factors to", candidate_features)
+
+                correction_factors = {}
+                value = 0.01
+                df[[f for f in candidate_features if f != "gas_resistance"]] = df[[f for f in candidate_features if f != "gas_resistance"]] * value
+                
+
+                if features_to_correct:
+                    for feature in features_to_correct:
+                        factor = st.number_input(
+                            f"Enter correction factor for '{feature}'",
+                            value=1, format="%.5f", key=f"{feature}_factor"
+                        )
+                        correction_factors[feature] = factor
+
+                    if st.button("✅ Apply Correction Factors and Continue"):
+                        for feature, factor in correction_factors.items():
+                            df[feature] = df[feature] * factor
+                            st.success(f"Applied correction factor {factor} to '{feature}'")
+                else:
+                    st.info("Select at least one feature to apply corrections.")
+
+                # --------------------------------------
+                # 🚨 Outlier Detection & Correction
+                # --------------------------------------
+
+                
+                st.subheader("🚨 Outlier Detection & Correction")
+                with st.expander("✅ Start Outlier Detection", expanded=True):
+                    outlier_df, df_clean = check_and_remove_outliers(df, selected_table)
+                    if not outlier_df.empty:
+                        st.dataframe(outlier_df)
+
+                        st.success(f"{len(outlier_df)} outlier rows detected and corrected.")
+
+                        # Optional: Download CSV
+                        csv = outlier_df.to_csv(index=False)
+                        st.download_button("📥 Download Outliers as CSV", csv, file_name="outliers.csv")
+
+                        # Optional: Plot per node
+                        if 'node_id' in outlier_df.columns:
+                            st.subheader("📊 Outlier Count per Node")
+                            st.bar_chart(outlier_df['node_id'].value_counts().sort_index())
+
+                        # Optional: Stats
+                        st.subheader("📈 Outlier Stats")
+                        st.dataframe(outlier_df.describe())
+                        # Persist the corrected dataframe
+                        df = df_clean
+
+                    else:
+                        st.info("No outliers detected.")
+                    
+
+
+
+                # --------------------------------------
+                # 📊 Visualization Section
+                # --------------------------------------
+
+                plot_all_feature_distributions(df, candidate_features)
+                st.subheader("📊 Feature Visualization")
+
+                if candidate_features:
+                    selected_feature = st.selectbox("Select a feature to visualize", candidate_features, key="plot_feature")
+                    plot_line_by_node(data=df, y=selected_feature, title=f"{selected_feature.upper()} Over Time")
+                    with st.expander("📊 Daily Feature Visualization", expanded=True):
+                        if (date_diff+1) < 1:
+                            st.error("Invalid date range.")
+                        else:
+                            max_days = min(7, date_diff+1)
+                            default_days = min(2, max_days)
+                            days_to_show = st.slider(
+                                "Select number of days to visualize from the selected range",
+                                min_value=1,
+                                max_value=max_days,
+                                value=default_days,
+                                step=1,
+                                key="visual_range_days"
+                            )
+                            # Let user select which N days (from within the start-end range)
+                            available_dates = pd.date_range(start=start_date, end=end_date).to_pydatetime().tolist()
+                            selected_day_start = st.selectbox(
+                                "Pick start day for visualization",
+                                available_dates[:(date_diff - days_to_show + 1)],
+                                format_func=lambda x: x.strftime("%Y-%m-%d"),
+                                key="vis_start_day"
+                            )
+
+                            vis_start = pd.to_datetime(selected_day_start).date()
+                            vis_end = vis_start + pd.Timedelta(days=days_to_show - 1)
+
+                            plot_hourly_feature_patterns(df, selected_feature, start_date=str(vis_start), end_date=str(vis_end))
+                else:
+                    st.warning("No numeric features available to visualize.")
+
+                ############### Correlative Visualization Intrasensor ###############
+                st.subheader("📊 Correlative Feature Visualization")
+                # --- Feature selection (max 2) ---
+                if candidate_features:
+                    selected_features = st.multiselect(
+                        "Select two features to analyze",
+                        candidate_features,
+                        max_selections=2,
+                        key="plot_features"
+                    )
+                # --- Proceed only if exactly 2 features are selected ---
+                if len(selected_features) == 2:
+                    # --- Date selection ---
+                    min_date = df['timestamp'].dt.date.min()
+                    max_date = df['timestamp'].dt.date.max()
+                    default_date = min_date
+
+                    selected_date = st.date_input(
+                        "Select a date to visualize",
+                        value=default_date,
+                        min_value=min_date,
+                        max_value=max_date
+                    )
+                # --- Filter and plot ---
+                if selected_date:
+                    plot_features_on_date(df, selected_features, selected_date)
+
+
+        except Exception as e:
+            st.error(f"Error loading data: {str(e)}")
+            
         conn.close()
         
     except Exception as e:
-        st.error(f"Error creating visualization: {str(e)}")
+        st.error(f"Database connection error: {str(e)}")
         if 'conn' in locals():
-            conn.close()
+            conn.close() 
 
-def create_line_chart(df, numeric_cols, categorical_cols, datetime_cols):
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        x_col = st.selectbox("X-axis:", datetime_cols + numeric_cols + categorical_cols, key="line_x")
-        y_col = st.selectbox("Y-axis:", numeric_cols, key="line_y")
-    
-    with col2:
-        color_col = st.selectbox("Color by (optional):", [None] + categorical_cols, key="line_color")
-        line_group = st.selectbox("Group by (optional):", [None] + categorical_cols, key="line_group")
-    
-    if x_col and y_col:
-        fig = px.line(df, x=x_col, y=y_col, color=color_col, line_group=line_group,
-                      title=f"{y_col} vs {x_col}")
-        st.plotly_chart(fig, use_container_width=True)
 
-def create_bar_chart(df, numeric_cols, categorical_cols):
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        x_col = st.selectbox("X-axis:", categorical_cols + numeric_cols, key="bar_x")
-        y_col = st.selectbox("Y-axis:", numeric_cols, key="bar_y")
-    
-    with col2:
-        color_col = st.selectbox("Color by (optional):", [None] + categorical_cols, key="bar_color")
-        orientation = st.selectbox("Orientation:", ["vertical", "horizontal"], key="bar_orient")
-    
-    if x_col and y_col:
-        fig = px.bar(df, x=x_col, y=y_col, color=color_col,
-                     title=f"{y_col} by {x_col}",
-                     orientation='h' if orientation == "horizontal" else 'v')
-        st.plotly_chart(fig, use_container_width=True)
 
-def create_scatter_plot(df, numeric_cols, categorical_cols):
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        x_col = st.selectbox("X-axis:", numeric_cols, key="scatter_x")
-        y_col = st.selectbox("Y-axis:", numeric_cols, key="scatter_y")
-    
-    with col2:
-        color_col = st.selectbox("Color by (optional):", [None] + categorical_cols + numeric_cols, key="scatter_color")
-        size_col = st.selectbox("Size by (optional):", [None] + numeric_cols, key="scatter_size")
-    
-    if x_col and y_col:
-        fig = px.scatter(df, x=x_col, y=y_col, color=color_col, size=size_col,
-                         title=f"{y_col} vs {x_col}")
-        st.plotly_chart(fig, use_container_width=True)
 
-def create_histogram(df, numeric_cols):
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        x_col = st.selectbox("Column:", numeric_cols, key="hist_x")
-        bins = st.slider("Number of bins:", 10, 100, 30, key="hist_bins")
-    
-    with col2:
-        color_col = st.selectbox("Color by (optional):", [None] + df.select_dtypes(include=['object']).columns.tolist(), key="hist_color")
-    
-    if x_col:
-        fig = px.histogram(df, x=x_col, color=color_col, nbins=bins,
-                          title=f"Distribution of {x_col}")
-        st.plotly_chart(fig, use_container_width=True)
 
-def create_box_plot(df, numeric_cols, categorical_cols):
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        y_col = st.selectbox("Y-axis (numeric):", numeric_cols, key="box_y")
-        x_col = st.selectbox("X-axis (categorical, optional):", [None] + categorical_cols, key="box_x")
-    
-    with col2:
-        color_col = st.selectbox("Color by (optional):", [None] + categorical_cols, key="box_color")
-    
-    if y_col:
-        fig = px.box(df, x=x_col, y=y_col, color=color_col,
-                     title=f"Box Plot of {y_col}" + (f" by {x_col}" if x_col else ""))
-        st.plotly_chart(fig, use_container_width=True)
 
-def create_heatmap(df, numeric_cols):
-    if len(numeric_cols) < 2:
-        st.warning("Need at least 2 numeric columns for a heatmap.")
+def plot_line_by_node(data, y, title="Line Plot", hue="node_id", x="timestamp"):
+    """
+    Plots a line plot using mean-aggregated 1-minute resampled data in Streamlit.
+
+    Parameters:
+    - data: pd.DataFrame — input dataframe
+    - y: str — y-axis variable
+    - title: str — plot title
+    - hue: str — column to color lines by (default: 'node_id')
+    - x: str — timestamp column (default: 'timestamp')
+    """
+
+    # Ensure timestamp is datetime
+    data[x] = pd.to_datetime(data[x])
+
+    # Resample to 1-minute mean per node
+    df_resampled = (
+        data.set_index(x)
+            .groupby(hue)[y]
+            .resample("1min")
+            .mean()
+            .reset_index()
+    )
+
+    # Create plot
+    fig, ax = plt.subplots(figsize=(16, 6))
+    sns.lineplot(data=df_resampled, x=x, y=y, hue=hue, palette='tab10', linewidth=1.2, ax=ax)
+
+    ax.set_title(title, fontsize=16, fontweight='bold')
+    ax.set_xlabel(x.capitalize(), fontsize=14)
+    ax.set_ylabel(y.capitalize(), fontsize=14)
+    plt.xticks(rotation=45)
+    ax.grid(True, linestyle='--', alpha=0.5)
+    plt.tight_layout()
+
+    # Show plot in Streamlit
+    st.pyplot(fig)
+    del df_resampled, data
+
+
+def check_and_correct_outliers(df: pd.DataFrame, table_name: str):
+    # Define bounds
+    scd_bounds = {
+        'co2': (100, 740),
+        'temperature': (12, 32),
+        'humidity': (14, 62.10)
+    }
+
+    bme_bounds = {
+        'temperature_bme': (12, 32),
+        'humidity_bme': (10.45, 61.45),
+        'pressure': (61521, 103777),
+        'gas_resistance': (3000, 5430598)
+    }
+
+    # Select bounds
+    if "scd" in table_name.lower():
+        bounds = scd_bounds
+    elif "bme" in table_name.lower():
+        bounds = bme_bounds
+    else:
+        st.warning("No matching sensor type for outlier detection.")
+        return pd.DataFrame(), df
+
+    df_corrected = df.copy()
+    outlier_rows = set()
+
+    for col, (low, high) in bounds.items():
+        if col not in df.columns:
+            continue
+
+        # Global clean mean
+        col_mean = df[col][(df[col] >= low) & (df[col] <= high)].mean()
+
+        # Identify outliers
+        outlier_mask = (df[col] < low) | (df[col] > high)
+        outlier_indices = df[outlier_mask].index
+
+        # First pass: replace with global mean
+        for idx in outlier_indices:
+            df_corrected.at[idx, col] = col_mean
+            outlier_rows.add(idx)
+
+        # Second pass: refine using local window
+        for idx in outlier_indices:
+            start_idx = max(0, idx - 10)
+            end_idx = min(len(df_corrected), idx + 11)
+            window = df_corrected.iloc[start_idx:end_idx][col]
+            valid_window = window[(window >= low) & (window <= high)].dropna()
+            if not valid_window.empty:
+                df_corrected.at[idx, col] = round(valid_window.mean(), 2)
+
+    # Build full outlier DataFrame
+    outlier_df = df.loc[list(outlier_rows)].copy()
+    return outlier_df, df_corrected
+
+
+def plot_hourly_feature_patterns(
+    df: pd.DataFrame,
+    selected_feature: str,
+    start_date: str = None,
+    end_date: str = None,
+    last_n_days: int = None
+):
+    """
+    Plot hourly average of a selected feature grouped by node and day.
+
+    Args:
+        df (pd.DataFrame): The input DataFrame with 'timestamp', 'node_id', and feature columns.
+        selected_feature (str): The numeric feature to visualize.
+        start_date (str, optional): Start date in 'YYYY-MM-DD' format.
+        end_date (str, optional): End date in 'YYYY-MM-DD' format.
+        last_n_days (int, optional): If provided, overrides start/end and plots last N days.
+    """
+    if 'timestamp' not in df.columns or 'node_id' not in df.columns:
+        raise ValueError("DataFrame must contain 'timestamp' and 'node_id' columns.")
+
+    df = df.copy()
+    df['timestamp'] = pd.to_datetime(df['timestamp'])
+    df['hour'] = df['timestamp'].dt.hour
+    df['date'] = df['timestamp'].dt.date
+
+    # Filter by date
+    if last_n_days is not None:
+        max_date = df['date'].max()
+        min_date = max_date - pd.Timedelta(days=last_n_days - 1)
+        df = df[df['date'].between(min_date, max_date)]
+    elif start_date and end_date:
+        df = df[df['date'].between(pd.to_datetime(start_date).date(), pd.to_datetime(end_date).date())]
+
+    if df.empty:
+        st.warning("No data available in the selected date range.")
         return
-    
-    correlation_matrix = df[numeric_cols].corr()
-    
-    fig = px.imshow(correlation_matrix, 
-                    title="Correlation Heatmap",
-                    color_continuous_scale="RdBu",
-                    aspect="auto")
-    st.plotly_chart(fig, use_container_width=True)
 
-def create_time_series(df, numeric_cols, datetime_cols):
-    if not datetime_cols:
-        st.warning("No datetime columns found for time series.")
-        return
-    
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        time_col = st.selectbox("Time column:", datetime_cols, key="ts_time")
-        y_col = st.selectbox("Y-axis:", numeric_cols, key="ts_y")
-    
-    with col2:
-        color_col = st.selectbox("Color by (optional):", [None] + df.select_dtypes(include=['object']).columns.tolist(), key="ts_color")
-    
-    if time_col and y_col:
-        # Convert to datetime if needed
-        df_plot = df.copy()
-        df_plot[time_col] = pd.to_datetime(df_plot[time_col])
-        
-        fig = px.line(df_plot, x=time_col, y=y_col, color=color_col,
-                      title=f"{y_col} over Time")
-        st.plotly_chart(fig, use_container_width=True)
+    # Compute hourly average per node per day
+    hourly_df = (
+        df.groupby(['date', 'hour', 'node_id'])[selected_feature]
+        .mean()
+        .reset_index()
+    )
 
-def create_3d_scatter(df, numeric_cols, categorical_cols):
-    if len(numeric_cols) < 3:
-        st.warning("Need at least 3 numeric columns for a 3D scatter plot.")
+    # Plot
+    g = sns.FacetGrid(hourly_df, col='date', col_wrap=4, height=2.5, aspect=1.5, sharey=False)
+    g.map_dataframe(sns.lineplot, x='hour', y=selected_feature, hue='node_id', palette='tab10')
+    g.add_legend(title='Node ID')
+
+    g.set_titles(col_template="{col_name}")
+    g.set_axis_labels("Hour", f"Avg {selected_feature.upper()}")
+    for ax in g.axes.flatten():
+        ax.grid(True, linestyle='--', alpha=0.5)
+
+    plt.subplots_adjust(top=0.92)
+    g.fig.suptitle(f"Daily Hourly Patterns by Node for '{selected_feature}'", fontsize=16, fontweight='bold')
+    st.pyplot(g.fig)
+
+
+
+
+def plot_all_feature_distributions(
+        data, candidate_features
+    ):
+    """
+    Plots the feature distribution
+
+    Args: 
+        df (pd.DataFrame), similary to previous plot_hourly_feature_patterns.
+        candidate_features, the actual features computed in the show() function
+
+    """
+    st.markdown("### 📈 Feature Distributions")
+
+    for feature in candidate_features:
+        if feature not in data.columns:
+            continue  # Skip if feature doesn't exist
+
+        feature_data = data[feature].dropna()
+
+        if feature_data.empty:
+            continue  # Skip empty columns
+
+        st.markdown(f"#### 📊 {feature} Distribution")
+        fig, ax = plt.subplots(figsize=(10, 6))
+        sns.histplot(feature_data, bins=10, kde=True, color="#C76D46", ax=ax)
+
+        ax.set_xlabel(feature)
+        ax.set_ylabel("Frequency")
+        ax.set_title(f"{feature} Distribution")
+
+        st.pyplot(fig)
+
+
+def check_and_remove_outliers(df: pd.DataFrame, table_name: str):
+    # Define bounds
+    scd_bounds = {
+        'co2': (100, 740),
+        'temperature': (12, 32),
+        'humidity': (14, 62.10)
+    }
+
+    bme_bounds = {
+        'temperature_bme': (12, 32),
+        'humidity_bme': (10.45, 61.45),
+        'pressure': (61521, 103777),
+        'gas_resistance': (3000, 5430598)
+    }
+
+    # Select bounds
+    if "scd" in table_name.lower():
+        bounds = scd_bounds
+    elif "bme" in table_name.lower():
+        bounds = bme_bounds
+    else:
+        st.warning("No matching sensor type for outlier removal.")
+        return pd.DataFrame(), df
+
+    df_cleaned = df.copy()
+    outlier_mask = pd.Series(False, index=df.index)
+
+    for col, (low, high) in bounds.items():
+        if col in df.columns:
+            col_outliers = (df[col] < low) | (df[col] > high)
+            outlier_mask |= col_outliers
+
+    outlier_df = df[outlier_mask].copy()
+    df_cleaned = df[~outlier_mask].copy()
+
+    return outlier_df, df_cleaned
+
+
+
+def plot_features_on_date(df, features, date):
+    feature1, feature2 = features
+
+    # Ensure timestamp is datetime
+    if not pd.api.types.is_datetime64_any_dtype(df['timestamp']):
+        df['timestamp'] = pd.to_datetime(df['timestamp'])
+
+    df['hour'] = df['timestamp'].dt.hour
+    df['date'] = df['timestamp'].dt.date
+
+    # Filter for the selected date
+    filtered = df[df['date'] == date].copy()
+
+    if filtered.empty:
+        st.warning(f"No data available for {date}.")
         return
-    
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        x_col = st.selectbox("X-axis:", numeric_cols, key="3d_x")
-        y_col = st.selectbox("Y-axis:", numeric_cols, key="3d_y")
-        z_col = st.selectbox("Z-axis:", numeric_cols, key="3d_z")
-    
-    with col2:
-        color_col = st.selectbox("Color by (optional):", [None] + categorical_cols + numeric_cols, key="3d_color")
-        size_col = st.selectbox("Size by (optional):", [None] + numeric_cols, key="3d_size")
-    
-    if x_col and y_col and z_col:
-        fig = px.scatter_3d(df, x=x_col, y=y_col, z=z_col, color=color_col, size=size_col,
-                           title=f"3D Scatter: {x_col}, {y_col}, {z_col}")
-        st.plotly_chart(fig, use_container_width=True) 
+
+    # Create long-form DataFrame for both features
+    long_df = pd.melt(
+        filtered,
+        id_vars=['timestamp', 'hour', 'node_id', 'date'],
+        value_vars=[feature1, feature2],
+        var_name='feature',
+        value_name='value'
+    )
+
+    # Group by hour, node, and feature for average
+    hourly_avg = (
+        long_df
+        .groupby(['feature', 'hour', 'node_id'])['value']
+        .mean()
+        .reset_index()
+    )
+
+    # Plot using FacetGrid with one facet per feature
+    g = sns.FacetGrid(
+        hourly_avg,
+        col='feature',
+        hue='node_id',
+        height=4,
+        aspect=1.6,
+        sharey=False
+    )
+
+    g.map(sns.lineplot, 'hour', 'value')
+    g.add_legend(title='Node ID')
+    g.set_axis_labels("Hour", "Avg Value")
+    g.set_titles("{col_name}")
+
+    for ax in g.axes.flatten():
+        ax.grid(True, linestyle='--', alpha=0.6)
+
+    plt.subplots_adjust(top=0.88)
+    g.fig.suptitle(f"Hourly Averages on {date}", fontsize=16, fontweight='bold')
+    st.pyplot(g.fig)
