@@ -186,22 +186,41 @@ def show():
                     unique_nodes = df['node_id'].nunique() if 'node_id' in df.columns else 0
                     st.metric("Unique Nodes", unique_nodes)
                 
+                st.subheader(f"📊 Statistics Summary for `{selected_table.title()}`")
+                
+                # To do the correlation of 10^-2 before describe of the data
+                value = 0.01
+                excluded_cols = {'timestamp', 'measurement_id', 'local_id', 'id', 'node_id'}
+                candidate_features = [col for col in df.columns if col not in excluded_cols and pd.api.types.is_numeric_dtype(df[col])]
+
+                df[[f for f in candidate_features if f != "gas_resistance"]] = df[[f for f in candidate_features if f != "gas_resistance"]] * value
+                st.dataframe(df.describe())
+
+
+                # ----------------------------------------
+                # Interquartile Analysis
+                # ----------------------------------------
+
+                st.subheader(f"📦 Interquartile Analysis")
+                plot_interquartile_graph(df, candidate_features)
+
+
+                plot_node_reading_counts(df, nodes=nodes)
 
                 # --------------------------------------
                 # 🧮 Correlation Adjustment Section
                 # --------------------------------------
 
-                excluded_cols = {'timestamp', 'measurement_id', 'local_id', 'id', 'node_id'}
-                candidate_features = [col for col in df.columns if col not in excluded_cols and pd.api.types.is_numeric_dtype(df[col])]
+                
 
                 st.subheader("🧮 Correlation Adjustment")
-
+                st.markdown("Correlation already done for SCD30, BME680, and SPS30. ONLY REQUIED FOR NEW DATASET WITH DIFFERENT FEATURES")
                 # Let user pick multiple features
                 features_to_correct = st.multiselect("Select features to apply correction factors to", candidate_features)
 
                 correction_factors = {}
-                value = 0.01
-                df[[f for f in candidate_features if f != "gas_resistance"]] = df[[f for f in candidate_features if f != "gas_resistance"]] * value
+                
+                
                 
 
                 if features_to_correct:
@@ -256,19 +275,29 @@ def show():
                 # --------------------------------------
                 # 📊 Visualization Section
                 # --------------------------------------
+                st.markdown("### 📈 Feature Distributions")
+                with st.expander("Distribution Analysis"):
+                    plot_all_feature_distributions(df, candidate_features)
 
-                plot_all_feature_distributions(df, candidate_features)
+
                 st.subheader("📊 Feature Visualization")
 
                 if candidate_features:
                     selected_feature = st.selectbox("Select a feature to visualize", candidate_features, key="plot_feature")
+
                     plot_line_by_node(data=df, y=selected_feature, title=f"{selected_feature.upper()} Over Time")
+
+
+                    with st.expander("📊 Plots Per Node Id", expanded=False):
+                        plot_line_by_each_node(df, y=selected_feature, title="Feature Over Time")
+
+
                     with st.expander("📊 Daily Feature Visualization", expanded=True):
                         if (date_diff+1) < 1:
                             st.error("Invalid date range.")
                         else:
-                            max_days = min(7, date_diff+1)
-                            default_days = min(2, max_days)
+                            max_days = min(14, date_diff+1)
+                            default_days = min(3, max_days)
                             days_to_show = st.slider(
                                 "Select number of days to visualize from the selected range",
                                 min_value=1,
@@ -293,8 +322,23 @@ def show():
                 else:
                     st.warning("No numeric features available to visualize.")
 
-                ############### Correlative Visualization Intrasensor ###############
+
+
+                # --------------------------------------
+                # Intrasensor Correlative Analysis
+                # --------------------------------------
+
+
+
+                
+                
+
+
+                # Call the correlation heatmap function
+                plot_correlation_heatmap(df, candidate_features)
+
                 st.subheader("📊 Correlative Feature Visualization")
+                
                 # --- Feature selection (max 2) ---
                 if candidate_features:
                     selected_features = st.multiselect(
@@ -303,6 +347,7 @@ def show():
                         max_selections=2,
                         key="plot_features"
                     )
+
                 # --- Proceed only if exactly 2 features are selected ---
                 if len(selected_features) == 2:
                     # --- Date selection ---
@@ -311,14 +356,18 @@ def show():
                     default_date = min_date
 
                     selected_date = st.date_input(
-                        "Select a date to visualize",
+                        "Select a start date to visualize",
                         value=default_date,
                         min_value=min_date,
                         max_value=max_date
                     )
-                # --- Filter and plot ---
-                if selected_date:
-                    plot_features_on_date(df, selected_features, selected_date)
+
+                    # --- Number of days to visualize ---
+                    num_days = st.slider("Number of days to show", 1, 7, value=2)
+
+                    # --- Filter and plot ---
+                    if selected_date:
+                        correlativeAnalysis(df, selected_features, selected_date, num_days=num_days)
 
 
         except Exception as e:
@@ -374,6 +423,50 @@ def plot_line_by_node(data, y, title="Line Plot", hue="node_id", x="timestamp"):
     # Show plot in Streamlit
     st.pyplot(fig)
     del df_resampled, data
+
+def plot_line_by_each_node(data, y, title="Line Plot", x="timestamp"):
+    """
+    Plots individual line plots for each node_id using 1-minute mean-aggregated data.
+
+    Parameters:
+    - data: pd.DataFrame — input dataframe
+    - y: str — y-axis variable to plot
+    - title: str — base plot title
+    - x: str — timestamp column (default: 'timestamp')
+    """
+
+    if x not in data.columns or y not in data.columns or 'node_id' not in data.columns:
+        st.error("Data must include 'timestamp', 'node_id', and the selected feature.")
+        return
+
+    # Ensure timestamp is datetime
+    data[x] = pd.to_datetime(data[x])
+
+    # Resample: compute 1-min average per node
+    resampled = (
+        data.set_index(x)
+            .groupby('node_id')[y]
+            .resample("1min")
+            .mean()
+            .reset_index()
+    )
+
+    # Plot separately for each node_id
+    for node in sorted(resampled['node_id'].unique()):
+        node_df = resampled[resampled['node_id'] == node]
+
+        fig, ax = plt.subplots(figsize=(14, 4))
+        sns.lineplot(data=node_df, x=x, y=y, color='steelblue', ax=ax)
+
+        ax.set_title(f"{title} — Node {node}", fontsize=14, fontweight='bold')
+        ax.set_xlabel(x.capitalize())
+        ax.set_ylabel(y.capitalize())
+        ax.grid(True, linestyle='--', alpha=0.5)
+        plt.xticks(rotation=45)
+        plt.tight_layout()
+
+        st.pyplot(fig)
+        plt.close(fig)
 
 
 def check_and_correct_outliers(df: pd.DataFrame, table_name: str):
@@ -478,7 +571,7 @@ def plot_hourly_feature_patterns(
     )
 
     # Plot
-    g = sns.FacetGrid(hourly_df, col='date', col_wrap=4, height=2.5, aspect=1.5, sharey=False)
+    g = sns.FacetGrid(hourly_df, row='date', height=2.5, aspect=2, sharey=False)
     g.map_dataframe(sns.lineplot, x='hour', y=selected_feature, hue='node_id', palette='tab10')
     g.add_legend(title='Node ID')
 
@@ -505,7 +598,7 @@ def plot_all_feature_distributions(
         candidate_features, the actual features computed in the show() function
 
     """
-    st.markdown("### 📈 Feature Distributions")
+
 
     for feature in candidate_features:
         if feature not in data.columns:
@@ -566,7 +659,21 @@ def check_and_remove_outliers(df: pd.DataFrame, table_name: str):
 
 
 
-def plot_features_on_date(df, features, date):
+
+def correlativeAnalysis(
+        df, features, start_date, num_days
+    ):
+
+    """
+    Correlative Analysis for features from the same sensor.
+
+    Args:
+    Dataframe
+    features, used in the analysis
+    start_date,
+    Number of days
+    """
+
     feature1, feature2 = features
 
     # Ensure timestamp is datetime
@@ -576,14 +683,16 @@ def plot_features_on_date(df, features, date):
     df['hour'] = df['timestamp'].dt.hour
     df['date'] = df['timestamp'].dt.date
 
-    # Filter for the selected date
-    filtered = df[df['date'] == date].copy()
+    # Generate date range
+    end_date = start_date + pd.Timedelta(days=num_days - 1)
+    mask = (df['date'] >= start_date) & (df['date'] <= end_date)
+    filtered = df[mask].copy()
 
     if filtered.empty:
-        st.warning(f"No data available for {date}.")
+        st.warning(f"No data available between {start_date} and {end_date}.")
         return
 
-    # Create long-form DataFrame for both features
+    # Melt to long-form
     long_df = pd.melt(
         filtered,
         id_vars=['timestamp', 'hour', 'node_id', 'date'],
@@ -592,20 +701,21 @@ def plot_features_on_date(df, features, date):
         value_name='value'
     )
 
-    # Group by hour, node, and feature for average
+    # Group by date, hour, node, and feature
     hourly_avg = (
         long_df
-        .groupby(['feature', 'hour', 'node_id'])['value']
+        .groupby(['date', 'feature', 'hour', 'node_id'])['value']
         .mean()
         .reset_index()
     )
 
-    # Plot using FacetGrid with one facet per feature
+    # Create FacetGrid: columns = features, rows = dates
     g = sns.FacetGrid(
         hourly_avg,
+        row='date',
         col='feature',
         hue='node_id',
-        height=4,
+        height=3.5,
         aspect=1.6,
         sharey=False
     )
@@ -613,11 +723,107 @@ def plot_features_on_date(df, features, date):
     g.map(sns.lineplot, 'hour', 'value')
     g.add_legend(title='Node ID')
     g.set_axis_labels("Hour", "Avg Value")
-    g.set_titles("{col_name}")
+    g.set_titles(row_template="{row_name}", col_template="{col_name}")
 
     for ax in g.axes.flatten():
-        ax.grid(True, linestyle='--', alpha=0.6)
+        ax.grid(True, linestyle='--', alpha=0.5)
 
-    plt.subplots_adjust(top=0.88)
-    g.fig.suptitle(f"Hourly Averages on {date}", fontsize=16, fontweight='bold')
+    g.fig.subplots_adjust(top=0.92)
+    g.fig.suptitle(f"Hourly Averages per Feature per Day ({start_date} to {end_date})", fontsize=16, fontweight='bold')
     st.pyplot(g.fig)
+
+
+def plot_node_reading_counts(df: pd.DataFrame, nodes: list):
+    """
+    Plot the number of readings for each node in the provided list using Streamlit.
+    Includes nodes with 0 readings.
+    """
+
+    if 'node_id' not in df.columns:
+        st.error("❌ 'node_id' column not found in the dataset.")
+        return
+
+    # Count readings per node
+    actual_counts = df['node_id'].value_counts()
+
+    # Fill in zero for missing nodes
+    counts = pd.Series({node: actual_counts.get(node, 0) for node in nodes}).sort_index()
+
+    # Display table
+    st.subheader("📊 Count per Node")
+    st.dataframe(counts.rename("reading_count").rename_axis("node_id").reset_index())
+
+    # Plot
+    fig, ax = plt.subplots(figsize=(8, 5))
+    sns.barplot(x=counts.index.astype(str), y=counts.values, palette="Set2", ax=ax)
+    ax.set_title("Reading Counts per Node ID")
+    ax.set_xlabel("Node ID")
+    ax.set_ylabel("Reading Count")
+    ax.grid(axis='y', linestyle='--', alpha=0.6)
+    st.pyplot(fig)
+
+
+def plot_correlation_heatmap(df: pd.DataFrame, candidate_features: list):
+    """
+    Display a correlation heatmap for the selected numeric features.
+
+    Args:
+        df (pd.DataFrame): The input DataFrame containing numeric data.
+        candidate_features (list): List of feature names to include in the heatmap.
+    """
+    if not candidate_features:
+        st.warning("No candidate features provided for correlation analysis.")
+        return
+
+    # Filter numeric features present in both df and candidate_features
+    features = [f for f in candidate_features if f in df.columns and pd.api.types.is_numeric_dtype(df[f])]
+    
+    if len(features) < 2:
+        st.warning("At least two numeric features are required to compute correlations.")
+        return
+
+    corr_matrix = df[features].corr()
+
+    st.subheader("🔗 Feature Correlation Heatmap")
+    st.markdown(
+                    "This heatmap shows the pairwise Pearson correlation coefficients between selected sensor features. "
+                    "Use it to identify strongly related variables (positive or negative)."
+                )
+    
+    plt.figure(figsize=(10, 6))
+    sns.heatmap(
+        corr_matrix,
+        annot=True,
+        fmt=".2f",
+        cmap="coolwarm",
+        square=True,
+        linewidths=0.5,
+        cbar_kws={"shrink": 0.75}
+    )
+    plt.title("Correlation Matrix", fontsize=14, fontweight='bold')
+    st.pyplot(plt.gcf())
+
+
+def plot_interquartile_graph(df: pd.DataFrame, features: list):
+    """
+    Plot individual horizontal box plots showing interquartile ranges (IQR) for each selected feature.
+
+    Args:
+        df (pd.DataFrame): The input DataFrame with numeric features.
+        features (list): List of feature names to include in the plot.
+    """
+    st.markdown("### Interquartile Range (IQR) for Each Feature")
+
+    for feature in features:
+        if feature not in df.columns:
+            continue  # Skip missing features
+
+        st.markdown(f"**Feature:** `{feature}`")
+
+        plt.figure(figsize=(8, 1.5))
+        sns.boxplot(x=df[feature], orient='h', color='skyblue')
+        plt.xlabel("Value")
+        plt.title(f"IQR of {feature}", fontsize=12)
+        plt.grid(axis='x', linestyle='--', alpha=0.5)
+        st.pyplot(plt.gcf())
+        plt.close()
