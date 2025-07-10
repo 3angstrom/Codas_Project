@@ -10,6 +10,8 @@ SensorScope Analytics is a powerful, user-friendly data analysis platform design
 - **📈 Statistical Analysis**: Generate comprehensive statistical insights with automated data profiling
 - **🔎 Custom SQL Queries**: Execute custom queries with a safe, user-friendly interface
 - **📊 Interactive Visualizations**: Create dynamic charts, graphs, and plots using Plotly
+- **🧹 Data Cleaning**: Removing Null values, outlier or irregularities
+- **❌ Disruption Analysis**: Looking at Irregular behavour, or Node and Network disruption.
 - **👥 Team Collaboration**: Built for 4-person team collaboration with shared database access
 - **🛡️ Security**: Safe query execution with built-in SQL injection protection
 
@@ -24,6 +26,8 @@ framework/
 │   ├── table_statistics.py
 │   ├── query_interface.py
 │   ├── data_visualization.py
+│   ├── data_cleaning.py
+│   ├── disruption_analysis.py
 │   └── team_info.py
 ├── requirements.txt       # Python dependencies
 ├── .env.example          # Environment configuration template

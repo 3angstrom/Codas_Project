@@ -72,7 +72,7 @@ def get_date_range_for_table(conn, default_days=30):
 
 def show():
     st.header("Exploratory Data Analysis")
-    st.markdown("Explore and Visulize trends, patterns, and irregularites to better understand the data")
+    st.markdown("Explore and Visualize trends, patterns, and irregularites to better understand the data")
     
     db_path = os.getenv('DATABASE_PATH', 'sensor_data.db')
     

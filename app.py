@@ -79,8 +79,8 @@ def main():
         
         selected = option_menu(
             menu_title="Navigation",
-            options=["Home", "Database Explorer", "Table Statistics", "Query Interface", "Data Visualization", "Task Analysis", "Team Info"],
-            icons=["house", "database", "bar-chart", "terminal", "graph-up", "search", "people"],
+            options=["Home", "Database Explorer", "Table Statistics", "Query Interface", "Data Visualization", "Data Cleaning", "Disruption Analysis", "Task Analysis", "Team Info"],
+            icons=["house", "database", "bar-chart", "terminal", "graph-up", "gear", "exclamation","search", "people"],
             menu_icon="cast",
             default_index=0,
             styles={
@@ -146,6 +146,10 @@ def main():
         show_query_interface()
     elif selected == "Data Visualization":
         show_data_visualization()
+    elif selected == "Data Cleaning":
+        show_data_cleaning()
+    elif selected == "Disruption Analysis":
+        show_disruption_analysis()
     elif selected == "Task Analysis":
         show_task_analysis()
     elif selected == "Team Info":
@@ -246,6 +250,22 @@ def show_data_visualization():
         data_visualization.show()
     except Exception as e:
         st.error(f"Error loading Data Visualization: {str(e)}")
+        st.code(str(e))
+
+def show_data_cleaning():
+    try:
+        from modules import data_cleaning
+        data_cleaning.show()
+    except Exception as e:
+        st.error(f"Error loading Data Cleaning: {str(e)}")
+        st.code(str(e))
+
+def show_disruption_analysis():
+    try:
+        from modules import disruption_analysis
+        disruption_analysis.show()
+    except Exception as e:
+        st.error(f"Error loading Disruption Analysis: {str(e)}")
         st.code(str(e))
 
 def show_task_analysis():
