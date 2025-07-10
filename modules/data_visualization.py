@@ -169,8 +169,9 @@ def show():
         try:
             with st.spinner("Loading data..."):
                 df = pd.read_sql_query(query, conn)
-                nodes = [9, 12, 10, 6, 8, 11, 7]
-                df = df[df['node_id'].isin(nodes)]
+                # Get unique node IDs from the data
+            
+
             if df.empty:
                 st.warning(f"No data found in {selected_table} for the selected date range.")
             else:
@@ -185,6 +186,37 @@ def show():
                 with col4:
                     unique_nodes = df['node_id'].nunique() if 'node_id' in df.columns else 0
                     st.metric("Unique Nodes", unique_nodes)
+
+                available_nodes = sorted(df['node_id'].unique())
+
+                with st.expander("✅ Node Selection", expanded=True):
+                    
+
+                    
+
+                    # Hardcoded default nodes
+                    default_nodes = [9, 12, 10, 6, 8, 11, 7]
+
+                    # Filter defaults to ensure they exist in the data
+                    valid_default_nodes = [node for node in default_nodes if node in available_nodes]
+
+                    # Sidebar multiselect
+                    nodes = st.multiselect(
+                        "Select node(s) to include",
+                        options=available_nodes,
+                        default=valid_default_nodes
+                    )
+
+                    # Warn if no nodes selected
+                    if not nodes:
+                        st.warning("Please select at least one node to continue.")
+                    else:
+                        # Filter dataframe
+                        df = df[df['node_id'].isin(nodes)]
+
+                        # Preview data
+                        st.write(f"Showing data for nodes: {nodes}")
+                        st.dataframe(df.head())
                 
                 st.subheader(f"📊 Statistics Summary for `{selected_table.title()}`")
                 
@@ -245,7 +277,16 @@ def show():
                 
                 st.subheader("🚨 Outlier Detection & Correction")
                 with st.expander("✅ Start Outlier Detection", expanded=True):
-                    outlier_df, df_clean = check_and_remove_outliers(df, selected_table)
+                    method = st.radio(
+                        "Choose outlier detection method:",
+                        ("Use hardcoded bounds", "Use IQR filtering"),
+                        index=0
+                    )
+
+                    use_iqr = method == "Use IQR filtering"
+                    outlier_df, df_clean = check_and_remove_outliers(df, selected_table, use_iqr)
+
+
                     if not outlier_df.empty:
                         st.dataframe(outlier_df)
 
@@ -265,11 +306,11 @@ def show():
                         st.dataframe(outlier_df.describe())
                         # Persist the corrected dataframe
                         df = df_clean
-
+ 
                     else:
                         st.info("No outliers detected.")
                     
-
+                df = df_clean
 
 
                 # --------------------------------------
@@ -469,7 +510,44 @@ def plot_line_by_each_node(data, y, title="Line Plot", x="timestamp"):
         plt.close(fig)
 
 
-def check_and_correct_outliers(df: pd.DataFrame, table_name: str):
+def check_and_remove_outliers(df: pd.DataFrame, table_name: str, use_iqr: bool = False, iqr_factor: float = 0.0):
+    """
+    Detects and handles outliers in a sensor dataset using either hardcoded bounds or IQR-based filtering.
+
+    Parameters:
+    -----------
+    df : pd.DataFrame
+        Input DataFrame containing sensor data.
+    
+    table_name : str
+        Name of the sensor table, used to determine sensor type and corresponding bounds.
+        Supports "scd", "bme", and "sps" sensor types (case-insensitive).
+
+    use_iqr : bool, optional
+        If True, apply IQR-based outlier filtering instead of using hardcoded bounds.
+        For "sps" sensor data, IQR filtering is always applied regardless of this flag.
+
+    iqr_factor : float, optional
+        Scaling factor applied to the interquartile range (IQR) when correcting outliers.
+        Outliers above the 90th percentile are capped at q90 + factor * IQR,
+        and values below the 10th percentile are floored at q10 - factor * IQR.
+
+    Returns:
+    --------
+    outlier_df : pd.DataFrame
+        DataFrame containing rows identified as outliers (only for hardcoded bounds method).
+        Returns an empty DataFrame if using IQR filtering.
+
+    df_cleaned : pd.DataFrame
+        Cleaned DataFrame with outliers removed (hardcoded bounds) or corrected (IQR filtering).
+
+    Notes:
+    ------
+    - For "sps" sensor data, hardcoded bounds are not used due to high natural variance;
+      IQR filtering is applied instead.
+    - If the sensor type cannot be determined from `table_name`, no outlier handling is applied.
+    """
+
     # Define bounds
     scd_bounds = {
         'co2': (100, 740),
@@ -484,46 +562,58 @@ def check_and_correct_outliers(df: pd.DataFrame, table_name: str):
         'gas_resistance': (3000, 5430598)
     }
 
-    # Select bounds
-    if "scd" in table_name.lower():
+    # Determine sensor type
+    table_name_lower = table_name.lower()
+    if "sps" in table_name_lower:
+        st.warning("SPS data sensitive with high variance — applying IQR-based filtering.")
+        use_iqr = True
+        bounds = None
+    elif "scd" in table_name_lower:
         bounds = scd_bounds
-    elif "bme" in table_name.lower():
+    elif "bme" in table_name_lower:
         bounds = bme_bounds
     else:
-        st.warning("No matching sensor type for outlier detection.")
+        st.warning("No matching sensor type for outlier removal.")
         return pd.DataFrame(), df
 
-    df_corrected = df.copy()
-    outlier_rows = set()
+    # Apply IQR filtering if requested
+    if use_iqr:
+        st.info("Applying IQR-based *filtering* (removal) for outlier detection.")
+
+        df_filtered = df.copy()
+        numeric_cols = df_filtered.select_dtypes(include='number').columns
+
+        # Create a mask for all rows that are within IQR bounds for all columns
+        keep_mask = pd.Series(True, index=df_filtered.index)
+
+        for col in numeric_cols:
+            q1 = df_filtered[col].quantile(0.01)
+            q3 = df_filtered[col].quantile(0.99999)
+            iqr = q3 - q1
+            lower_bound = q1 - iqr_factor * iqr
+            upper_bound = q3 + iqr_factor * iqr
+
+            # Only keep values within the IQR range
+            keep_mask &= df_filtered[col].between(lower_bound, upper_bound)
+
+        outlier_df = df_filtered[~keep_mask]
+        df_cleaned = df_filtered[keep_mask]
+
+        return outlier_df, df_cleaned
+
+    # Otherwise use hardcoded bounds
+    df_cleaned = df.copy()
+    outlier_mask = pd.Series(False, index=df.index)
 
     for col, (low, high) in bounds.items():
-        if col not in df.columns:
-            continue
+        if col in df.columns:
+            col_outliers = (df[col] < low) | (df[col] > high)
+            outlier_mask |= col_outliers
 
-        # Global clean mean
-        col_mean = df[col][(df[col] >= low) & (df[col] <= high)].mean()
+    outlier_df = df[outlier_mask].copy()
+    df_cleaned = df[~outlier_mask].copy()
 
-        # Identify outliers
-        outlier_mask = (df[col] < low) | (df[col] > high)
-        outlier_indices = df[outlier_mask].index
-
-        # First pass: replace with global mean
-        for idx in outlier_indices:
-            df_corrected.at[idx, col] = col_mean
-            outlier_rows.add(idx)
-
-        # Second pass: refine using local window
-        for idx in outlier_indices:
-            start_idx = max(0, idx - 10)
-            end_idx = min(len(df_corrected), idx + 11)
-            window = df_corrected.iloc[start_idx:end_idx][col]
-            valid_window = window[(window >= low) & (window <= high)].dropna()
-            if not valid_window.empty:
-                df_corrected.at[idx, col] = round(valid_window.mean(), 2)
-
-    # Build full outlier DataFrame
-    outlier_df = df.loc[list(outlier_rows)].copy()
-    return outlier_df, df_corrected
+    return outlier_df, df_cleaned
 
 
 def plot_hourly_feature_patterns(
@@ -620,7 +710,8 @@ def plot_all_feature_distributions(
         st.pyplot(fig)
 
 
-def check_and_remove_outliers(df: pd.DataFrame, table_name: str):
+def check_and_remove_outliers2(df: pd.DataFrame, table_name: str):
+    # Define bounds
     # Define bounds
     scd_bounds = {
         'co2': (100, 740),
@@ -635,10 +726,32 @@ def check_and_remove_outliers(df: pd.DataFrame, table_name: str):
         'gas_resistance': (3000, 5430598)
     }
 
-    # Select bounds
-    if "scd" in table_name.lower():
+    # Check table type
+    table_name_lower = table_name.lower()
+    
+    if "sps" in table_name_lower:
+        st.warning("SPS data sensitive with high variance — applying IQR-based filtering instead of removal.")
+
+        df_filtered = df.copy()
+        for col in df.columns:
+            if pd.api.types.is_numeric_dtype(df[col]):
+                q10 = df[col].quantile(0.10)
+                q90 = df[col].quantile(0.90)
+                iqr = q90 - q10
+                iqr_factor = 0.1
+                upper_replacement = q90 + iqr_factor * iqr
+                lower_replacement = q10 - iqr_factor * iqr
+
+                df_filtered[col] = df[col].apply(
+                    lambda x: upper_replacement if x > q90 else (lower_replacement if x < q10 else x)
+                )
+
+        # Return empty outlier_df since no records are dropped, just corrected
+        return pd.DataFrame(), df_filtered
+
+    elif "scd" in table_name_lower:
         bounds = scd_bounds
-    elif "bme" in table_name.lower():
+    elif "bme" in table_name_lower:
         bounds = bme_bounds
     else:
         st.warning("No matching sensor type for outlier removal.")
