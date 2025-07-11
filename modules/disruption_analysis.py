@@ -54,15 +54,15 @@ TABLES_SCHEMA = {
 
 
 def get_date_range_for_table(conn, default_days=30):
-    """Get appropriate date range for measurements table"""
+    """Get appropriate datetime range for measurements table"""
     try:
         # Get data range from measurements table
         date_query = "SELECT MIN(timestamp) as min_date, MAX(timestamp) as max_date FROM measurements"
         date_df = pd.read_sql_query(date_query, conn)
         
         if not date_df.empty and date_df['min_date'].iloc[0]:
-            min_date = pd.to_datetime(date_df['min_date'].iloc[0]).date()
-            max_date = pd.to_datetime(date_df['max_date'].iloc[0]).date()
+            min_date = pd.to_datetime(date_df['min_date'].iloc[0])
+            max_date = pd.to_datetime(date_df['max_date'].iloc[0])
             
             # Default to last month of available data
             default_start = max_date - timedelta(days=default_days)
@@ -72,10 +72,10 @@ def get_date_range_for_table(conn, default_days=30):
             return min_date, max_date, default_start, max_date
         else:
             # Fallback for empty data - use 2021-2022 range
-            return datetime(2021, 1, 1).date(), datetime(2022, 12, 31).date(), datetime(2022, 12, 1).date(), datetime(2022, 12, 31).date()
+            return datetime(2021, 1, 1), datetime(2022, 12, 31), datetime(2022, 12, 1), datetime(2022, 12, 31)
     except:
         # Fallback dates for 2021-2022
-        return datetime(2021, 1, 1).date(), datetime(2022, 12, 31).date(), datetime(2022, 12, 1).date(), datetime(2022, 12, 31).date()
+        return datetime(2021, 1, 1), datetime(2022, 12, 31), datetime(2022, 12, 1), datetime(2022, 12, 31)
     
 
 def show():
@@ -112,45 +112,59 @@ def show():
         
         selected_table = st.selectbox("Choose table to explore:", table_options)
 
-        # Date filtering for all tables (via measurements join)
-        st.subheader("📅 Date Filtering")
+        # DateTime filtering for all tables (via measurements join)
+        st.subheader("📅 DateTime Filtering")
         
         min_date, max_date, default_start, default_end = get_date_range_for_table(conn)
         
         col1, col2 = st.columns(2)
         with col1:
-            start_date = st.date_input(
+            st.markdown("**Start DateTime:**")
+            start_date_part = st.date_input(
                 "Start Date:",
-                value=default_start,
-                min_value=min_date,
-                max_value=max_date,
+                value=default_start.date(),
+                min_value=min_date.date(),
+                max_value=max_date.date(),
                 key="db_start_date"
             )
+            start_time_part = st.time_input(
+                "Start Time:",
+                value=default_start.time(),
+                key="db_start_time"
+            )
+            start_date = datetime.combine(start_date_part, start_time_part)
         
         with col2:
-            end_date = st.date_input(
+            st.markdown("**End DateTime:**")
+            end_date_part = st.date_input(
                 "End Date:",
-                value=default_end,
-                min_value=min_date,
-                max_value=max_date,
+                value=default_end.date(),
+                min_value=min_date.date(),
+                max_value=max_date.date(),
                 key="db_end_date"
             )
+            end_time_part = st.time_input(
+                "End Time:",
+                value=default_end.time(),
+                key="db_end_time"
+            )
+            end_date = datetime.combine(end_date_part, end_time_part)
         
-        # Validate date range
+        # Validate datetime range
         if start_date > end_date:
-            st.error("Start date must be before end date.")
+            st.error("Start datetime must be before end datetime.")
             conn.close()
             return
         
         date_diff = (end_date - start_date).days
         if date_diff > 31:
-            st.warning(f"⚠️ Date range is {date_diff} days. Consider a shorter range for better performance.")
+            st.warning(f"⚠️ DateTime range is {date_diff} days. Consider a shorter range for better performance.")
         # Build query based on selected table
         if selected_table == 'measurements':
             query = f"""
             SELECT * FROM measurements 
-            WHERE timestamp >= '{start_date}' 
-            AND timestamp <= '{end_date} 23:59:59'
+            WHERE timestamp >= '{start_date.strftime('%Y-%m-%d %H:%M:%S')}' 
+            AND timestamp <= '{end_date.strftime('%Y-%m-%d %H:%M:%S')}'
             ORDER BY timestamp DESC
             
             """
@@ -164,8 +178,8 @@ def show():
             SELECT s.*, m.timestamp, m.node_id
             FROM {selected_table} s
             JOIN measurements m ON s.{join_col} = m.id
-            WHERE m.timestamp >= '{start_date}'
-            AND m.timestamp <= '{end_date} 23:59:59'
+            WHERE m.timestamp >= '{start_date.strftime('%Y-%m-%d %H:%M:%S')}'
+            AND m.timestamp <= '{end_date.strftime('%Y-%m-%d %H:%M:%S')}'
             ORDER BY m.timestamp DESC
             
             """
