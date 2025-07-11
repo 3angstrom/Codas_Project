@@ -27,6 +27,13 @@ TAB10_COLORS = [
     '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf'
 ]
 
+def create_cluster_color_map(unique_clusters):
+    """Create a consistent color mapping for clusters."""
+    color_map = {}
+    for i, cluster_id in enumerate(sorted(unique_clusters)):
+        color_map[str(cluster_id)] = TAB10_COLORS[i % len(TAB10_COLORS)]
+    return color_map
+
 def show():
     st.header("🔍 Task Analysis")
     st.markdown("Analyze and cluster sensor data for any specified time period with advanced filtering options.")
@@ -313,16 +320,20 @@ def display_analysis_results(df_pca, df_scaled, df_temporal, kmeans, pca, params
     
     st.subheader("📊 Analysis Results")
     
+    # Create consistent color mapping for all charts
+    unique_clusters = df_pca['cluster'].unique()
+    cluster_color_map = create_cluster_color_map(unique_clusters)
+    
     # Display all analysis sections in sequence
-    create_pca_visualizations(df_pca, pca, params)
+    create_pca_visualizations(df_pca, pca, params, cluster_color_map)
     
     st.divider()
     
-    create_timeline_visualizations(df_pca, params)
+    create_timeline_visualizations(df_pca, params, cluster_color_map)
     
     st.divider()
     
-    create_pattern_analysis(df_pca, df_temporal, params)
+    create_pattern_analysis(df_pca, df_temporal, params, cluster_color_map)
     
     st.divider()
     
@@ -331,18 +342,21 @@ def display_analysis_results(df_pca, df_scaled, df_temporal, kmeans, pca, params
                     if col not in ['hour', 'day_of_week', 'is_weekend', 'day_of_period']]
     
     # Detailed cluster characteristics analysis
-    cluster_stats = analyze_cluster_characteristics_detailed(df_pca, df_scaled, df_temporal, kmeans, feature_names)
+    cluster_stats = analyze_cluster_characteristics_detailed(df_pca, df_scaled, df_temporal, kmeans, feature_names, cluster_color_map)
     
     st.divider()
     
     create_summary_analysis(df_pca, df_temporal, params)
 
-def create_pca_visualizations(df_pca, pca, params):
+def create_pca_visualizations(df_pca, pca, params, cluster_color_map):
     """Create PCA scatter plots using Plotly."""
     
     st.subheader("🔬 Principal Component Analysis")
     
     n_components = len([col for col in df_pca.columns if col.startswith('PC')])
+    
+    # Ensure consistent cluster ordering
+    sorted_clusters = sorted(df_pca['cluster'].unique())
     
     if n_components >= 2:
         col1, col2 = st.columns(2)
@@ -355,7 +369,8 @@ def create_pca_visualizations(df_pca, pca, params):
                 y="PC2", 
                 color="cluster",
                 title="Sensor States (PC1 vs PC2)",
-                color_discrete_sequence=TAB10_COLORS,
+                color_discrete_map=cluster_color_map,
+                category_orders={"cluster": sorted_clusters},
                 hover_data={'cluster': True}
             )
             fig.update_layout(height=500)
@@ -370,7 +385,8 @@ def create_pca_visualizations(df_pca, pca, params):
                     y="PC3", 
                     color="cluster",
                     title="Sensor States (PC1 vs PC3)",
-                    color_discrete_sequence=TAB10_COLORS,
+                    color_discrete_map=cluster_color_map,
+                    category_orders={"cluster": sorted_clusters},
                     hover_data={'cluster': True}
                 )
                 fig.update_layout(height=500)
@@ -384,7 +400,8 @@ def create_pca_visualizations(df_pca, pca, params):
                 y="PC3", 
                 color="cluster",
                 title="Sensor States (PC2 vs PC3)",
-                color_discrete_sequence=TAB10_COLORS,
+                color_discrete_map=cluster_color_map,
+                category_orders={"cluster": sorted_clusters},
                 hover_data={'cluster': True}
             )
             fig.update_layout(height=500)
@@ -418,10 +435,13 @@ def create_pca_visualizations(df_pca, pca, params):
                      annotation_text="95% Threshold")
         st.plotly_chart(fig, use_container_width=True)
 
-def create_timeline_visualizations(df_pca, params):
+def create_timeline_visualizations(df_pca, params, cluster_color_map):
     """Create timeline visualizations."""
     
     st.subheader("⏱️ Timeline Analysis")
+    
+    # Ensure consistent cluster ordering
+    sorted_clusters = sorted(df_pca['cluster'].unique())
     
     # Cluster timeline
     fig = px.scatter(
@@ -430,7 +450,8 @@ def create_timeline_visualizations(df_pca, params):
         y="cluster",
         color="cluster",
         title=f"Process States Over {params['num_days']} Days ({params['start_date']} to {(datetime.strptime(params['start_date'], '%Y-%m-%d') + timedelta(days=params['num_days']-1)).strftime('%Y-%m-%d')})",
-        color_discrete_sequence=TAB10_COLORS,
+        color_discrete_map=cluster_color_map,
+        category_orders={"cluster": sorted_clusters},
         hover_data={'cluster': True}
     )
     fig.update_layout(height=400, xaxis_title="Time", yaxis_title="Cluster ID")
@@ -447,12 +468,13 @@ def create_timeline_visualizations(df_pca, params):
         y='count',
         color='cluster',
         title="Cluster Distribution by Day",
-        color_discrete_sequence=TAB10_COLORS
+        color_discrete_map=cluster_color_map,
+        category_orders={"cluster": sorted_clusters}
     )
     fig.update_layout(height=400, xaxis_title="Date", yaxis_title="Count")
     st.plotly_chart(fig, use_container_width=True)
 
-def create_pattern_analysis(df_pca, df_temporal, params):
+def create_pattern_analysis(df_pca, df_temporal, params, cluster_color_map):
     """Create pattern analysis visualizations."""
     
     st.subheader("📊 Pattern Analysis")
@@ -466,18 +488,24 @@ def create_pattern_analysis(df_pca, df_temporal, params):
     df_analysis['hour'] = timestamps.hour
     df_analysis['date'] = timestamps.date
     
+    # Ensure consistent cluster ordering
+    sorted_clusters = sorted(df_analysis['cluster'].unique())
+    color_sequence = [cluster_color_map[str(cluster)] for cluster in sorted_clusters]
+    
     col1, col2 = st.columns(2)
     
     with col1:
         # Daily cluster distribution
         daily_dist = pd.crosstab(df_analysis['day_name'], df_analysis['cluster'])
+        # Reorder columns to match sorted clusters
+        daily_dist = daily_dist.reindex(columns=sorted_clusters, fill_value=0)
         daily_dist_norm = daily_dist.div(daily_dist.sum(axis=1), axis=0)
         
         fig = px.bar(
             daily_dist_norm,
             title='Normalized Cluster Distribution by Day of Week',
             labels={'value': 'Proportion', 'index': 'Day of Week'},
-            color_discrete_sequence=TAB10_COLORS
+            color_discrete_sequence=color_sequence
         )
         fig.update_layout(height=400, showlegend=True)
         st.plotly_chart(fig, use_container_width=True)
@@ -485,13 +513,15 @@ def create_pattern_analysis(df_pca, df_temporal, params):
     with col2:
         # Hourly cluster distribution
         hourly_dist = pd.crosstab(df_analysis['hour'], df_analysis['cluster'])
+        # Reorder columns to match sorted clusters
+        hourly_dist = hourly_dist.reindex(columns=sorted_clusters, fill_value=0)
         hourly_dist_norm = hourly_dist.div(hourly_dist.sum(axis=1), axis=0)
         
         fig = px.line(
             hourly_dist_norm,
             title='Cluster Probability by Hour',
             labels={'value': 'Probability', 'index': 'Hour of Day'},
-            color_discrete_sequence=TAB10_COLORS
+            color_discrete_sequence=color_sequence
         )
         fig.update_layout(height=400, xaxis_title="Hour of Day", yaxis_title="Probability")
         st.plotly_chart(fig, use_container_width=True)
@@ -503,13 +533,15 @@ def create_pattern_analysis(df_pca, df_temporal, params):
         
         if len(weekend_dist.index) > 1:
             weekend_dist.index = ['Weekday', 'Weekend']
+            # Reorder columns to match sorted clusters
+            weekend_dist = weekend_dist.reindex(columns=sorted_clusters, fill_value=0)
             weekend_dist_norm = weekend_dist.div(weekend_dist.sum(axis=1), axis=0)
             
             fig = px.bar(
                 weekend_dist_norm,
                 title='Cluster Distribution: Weekday vs Weekend',
                 labels={'value': 'Proportion', 'index': 'Day Type'},
-                color_discrete_sequence=TAB10_COLORS
+                color_discrete_sequence=color_sequence
             )
             fig.update_layout(height=400)
             st.plotly_chart(fig, use_container_width=True)
@@ -591,7 +623,7 @@ def create_summary_analysis(df_pca, df_temporal, params):
     ])
     st.dataframe(params_df, use_container_width=True, hide_index=True)
 
-def analyze_cluster_characteristics_detailed(df_pca, df_scaled, df_temporal, kmeans, feature_names=None, cluster_names=None):
+def analyze_cluster_characteristics_detailed(df_pca, df_scaled, df_temporal, kmeans, feature_names=None, cluster_color_map=None, cluster_names=None):
     """
     Comprehensive analysis of cluster characteristics including temporal patterns, 
     statistical summaries, and sensor value distributions.
@@ -750,16 +782,16 @@ def analyze_cluster_characteristics_detailed(df_pca, df_scaled, df_temporal, kme
             }
     
     # Create comprehensive visualizations
-    create_cluster_visualizations(cluster_stats, df_pca, df_scaled, feature_names)
+    create_cluster_visualizations(cluster_stats, df_pca, df_scaled, feature_names, cluster_color_map)
     
     return cluster_stats
 
-def create_cluster_visualizations(cluster_stats, df_pca, df_scaled, feature_names):
+def create_cluster_visualizations(cluster_stats, df_pca, df_scaled, feature_names, cluster_color_map):
     """Create comprehensive visualizations of cluster characteristics using Plotly."""
     
     st.subheader("📊 Cluster Characteristics Visualizations")
     
-    cluster_ids = list(cluster_stats.keys())
+    cluster_ids = sorted(list(cluster_stats.keys()))  # Ensure sorted order
     n_clusters = len(cluster_ids)
     
     # 1. Cluster sizes and durations
@@ -776,7 +808,7 @@ def create_cluster_visualizations(cluster_stats, df_pca, df_scaled, feature_name
             title="Cluster Sizes",
             labels={'x': 'Cluster', 'y': 'Number of Data Points'},
             color=cluster_labels,
-            color_discrete_sequence=TAB10_COLORS
+            color_discrete_map={f"Cluster {cid}": cluster_color_map[str(cid)] for cid in cluster_ids}
         )
         
         # Add percentage labels
@@ -808,7 +840,7 @@ def create_cluster_visualizations(cluster_stats, df_pca, df_scaled, feature_name
             title="Cluster Duration (Hours)",
             labels={'x': 'Cluster', 'y': 'Duration (Hours)'},
             color=cluster_labels,
-            color_discrete_sequence=TAB10_COLORS
+            color_discrete_map={f"Cluster {cid}": cluster_color_map[str(cid)] for cid in cluster_ids}
         )
         st.plotly_chart(fig, use_container_width=True)
     
@@ -877,9 +909,9 @@ def create_cluster_visualizations(cluster_stats, df_pca, df_scaled, feature_name
     # 3. Feature analysis
     st.markdown("**🌡️ Sensor Feature Analysis**")
     
-    # Calculate feature means for each cluster
+    # Calculate feature means for each cluster (using sorted order)
     feature_data = []
-    for cluster_id in cluster_ids:
+    for cluster_id in sorted(cluster_ids):  # Ensure sorted order
         cluster_data = df_pca[df_pca['cluster'] == cluster_id]
         cluster_scaled = df_scaled.loc[cluster_data.index]
         
@@ -929,7 +961,8 @@ def create_cluster_visualizations(cluster_stats, df_pca, df_scaled, feature_name
                     y='Mean_Value',
                     title=f'{feature} by Cluster',
                     color='Cluster',
-                    color_discrete_sequence=TAB10_COLORS
+                    color_discrete_map={f"Cluster {cid}": cluster_color_map[str(cid)] for cid in cluster_ids},
+                    category_orders={"Cluster": [f"Cluster {cid}" for cid in sorted(cluster_ids)]}
                 )
                 fig.update_layout(showlegend=False)
                 st.plotly_chart(fig, use_container_width=True)
@@ -947,7 +980,8 @@ def create_cluster_visualizations(cluster_stats, df_pca, df_scaled, feature_name
                         y='Mean_Value',
                         title=f'{feature} by Cluster',
                         color='Cluster',
-                        color_discrete_sequence=TAB10_COLORS
+                        color_discrete_map={f"Cluster {cid}": cluster_color_map[str(cid)] for cid in cluster_ids},
+                        category_orders={"Cluster": [f"Cluster {cid}" for cid in sorted(cluster_ids)]}
                     )
                     fig.update_layout(showlegend=False)
                     st.plotly_chart(fig, use_container_width=True) 
