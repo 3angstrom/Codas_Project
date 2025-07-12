@@ -345,6 +345,66 @@ def show():
                 if selected_method == "Hardcoded Bounds":
                     st.markdown("#### 🚧 Applying Hardcoded Bounds Filtering")
                     # df = apply_hardcoded_bounds(df)
+                    # Define hardcoded bounds
+                    scd_bounds = {
+                        'co2': (100, 1000),
+                        'temperature': (12, 35),
+                        'humidity': (14, 80)
+                    }
+
+                    bme_bounds = {
+                        'temperature_bme': (12, 35),
+                        'humidity_bme': (10.45, 61.45),
+                        'pressure': (61521, 103777),
+                        'gas_resistance': (3000, 5430598)
+                    }
+
+                    selected_lower_bounds = {}
+                    selected_upper_bounds = {}
+
+                    if len(selected_tables) == 1:
+                        table = selected_tables[0].lower()
+                        if "scd" in table:
+                            default_bounds = scd_bounds
+                        elif "bme" in table:
+                            default_bounds = bme_bounds
+                        else:
+                            st.warning("No hardcoded bounds defined for selected table.")
+                            default_bounds = {}
+
+                        with st.form("Edit Bounds"):
+                            st.markdown("#### ✏️ Edit Bounds for Selected Table")
+                            for feature, (low, high) in default_bounds.items():
+                                col1, col2, col3 = st.columns([1, 2, 1])
+                                with col1:
+                                    st.markdown(f"**{feature}**")
+                                with col2:
+                                    new_low = st.number_input(f"Min {feature}", value=float(low), key=f"min_{feature}")
+                                with col3:
+                                    new_high = st.number_input(f"Max {feature}", value=float(high), key=f"max_{feature}")
+                                selected_lower_bounds[feature] = new_low
+                                selected_upper_bounds[feature] = new_high
+
+                            submitted = st.form_submit_button("Apply Bounds")
+
+                        if submitted:
+                            user_bounds = {f: (selected_lower_bounds[f], selected_upper_bounds[f]) for f in selected_lower_bounds}
+                            df, extreme_outliers = apply_bounds_filter(df, user_bounds)
+
+                            st.success("✅ Hardcoded bounds applied. Cleaned and outlier data generated.")
+
+                            with st.expander("📈 View Summary"):
+                                st.markdown(f"**Cleaned Data Size:** {len(df)}")
+                                st.markdown(f"**Outlier Data Size:** {len(extreme_outliers)}")
+                                st.dataframe(extreme_outliers.head())
+                    
+                    elif len(selected_tables) > 1:
+                        st.info("Multiple tables selected. Bounds editing is currently supported for one table at a time.")
+                    else:
+                        st.warning("Please select at least one table to apply hardcoded bounds.")
+
+
+
 
                 elif selected_method == "IQR Filtering":
                     st.markdown("#### 📈 Applying IQR-Based Outlier Filtering")
@@ -396,20 +456,21 @@ def show():
 
                 if not extreme_outliers.empty:
                     st.markdown("""
-                    ##### 🧪 Removed Extreme Outliers
-                    The following rows were identified as **extreme outliers** using the **Interquartile Range (IQR)** method.  
-                    Values are considered extreme if they fall outside the selected percentile thresholds (e.g., lower 2% or upper 98%) for the selected features.  
-                    This helps filter out sensor glitches or anomalous spikes that could skew analysis.
+                        ##### 🧪 Removed Outlier Data
 
-                    Below, you can preview the top 100 outlier rows and view summary statistics (mean, std, min, max, etc.) of the removed values.
-                    """)
-                    st.write(f"Showing {len(extreme_outliers)} removed rows (extreme outliers based on IQR):")
+                        The following rows were identified as **outliers** based on the applied data cleaning strategy.  
+                        Outliers are defined as values falling outside the acceptable bounds or thresholds for selected features.  
+                        This step helps eliminate sensor glitches, anomalies, or extreme deviations that may affect analysis quality.
+
+                        You can preview the top 100 removed rows and see summary statistics (mean, std, min, max, etc.) of the excluded data.
+                        """)
+                    st.write(f"Showing {len(extreme_outliers)} removed rows:")
                     st.dataframe(extreme_outliers.head(100))
                     st.markdown("""
                     The following dataframe discribe the characteristics of the features which are considered outliers. """)
                     st.dataframe(extreme_outliers.describe())
                 else:
-                    st.info("✅ No extreme outliers detected for the selected features and IQR range.")
+                    st.info("✅ No extreme outliers detected for the selected features.")
 
 
                 if not extreme_outliers.empty:
@@ -738,3 +799,25 @@ def flag_outliers(data, features, id_col='measurement_id', model_path=os.path.jo
     cleaned = data[data['_outlier_predicted'] == 0].drop(columns=['_outlier_predicted'])
 
     return flagged, cleaned
+
+
+
+def apply_bounds_filter(df, bounds):
+    """
+    Filters out rows with out-of-bound values based on provided bounds.
+
+    Parameters:
+        df (pd.DataFrame): Input dataframe
+        bounds (dict): Dictionary with {column_name: (min, max)}
+
+    Returns:
+        cleaned_df (pd.DataFrame): Data within bounds
+        outliers_df (pd.DataFrame): Data outside bounds
+    """
+    mask = pd.Series(True, index=df.index)
+    for col, (lower, upper) in bounds.items():
+        if col in df.columns:
+            mask &= df[col].between(lower, upper)
+    cleaned_df = df[mask]
+    outliers_df = df[~mask]
+    return cleaned_df, outliers_df
