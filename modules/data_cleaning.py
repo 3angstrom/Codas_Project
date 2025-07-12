@@ -11,6 +11,9 @@ from plotly.subplots import make_subplots
 import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
+
+import joblib
+
 import io
 import os
 from dotenv import load_dotenv
@@ -212,7 +215,8 @@ def show():
 
                             #  Correlate numeric features (excluding IDs and timestamps)
                             value = 0.01
-                            excluded_cols = {'timestamp', 'measurement_id', 'local_id', 'id', 'node_id', 'local_id_sensor_scd30', 'local_id_sensor_bme680'}
+                            excluded_cols = {'timestamp', 'measurement_id', 'local_id', 'id', 'node_id', 
+                                             'local_id_sensor_scd30', 'local_id_sensor_bme680', 'localid_sps','localid_bme'}
                             candidate_features = [col for col in df.columns if col not in excluded_cols and pd.api.types.is_numeric_dtype(df[col])]
 
                             df[[f for f in candidate_features if f != "gas_resistance"]] = df[[f for f in candidate_features if f != "gas_resistance"]] * value
@@ -380,8 +384,14 @@ def show():
 
                 elif selected_method == "Hardcoded Bounds + SVM":
                     st.markdown("#### 🤖 Applying Hardcoded Bounds + SVM Filtering")
-                    # df = apply_hardcoded_bounds(df)
-                    # df = apply_svm_filtering(df)
+                    features = [
+                            'co2', 'temperature', 'humidity', 
+                            'temperature_bme', 'humidity_bme', 
+                            'pressure', 'gas_resistance'
+                        ]
+                    extreme_outliers, df = flag_outliers(df, features)
+                    
+
 
 
                 if not extreme_outliers.empty:
@@ -482,9 +492,9 @@ def merge_sensor_tables(selected_tables, dataframes):
             "sensor_scd30": {
                 "id": "local_id",
                 "measurement_id": "id",
-                "humidity": "humidity_scd",
-                "temperature": "temperature_scd",
-                "co2": "co2_scd"
+                "humidity": "humidity",
+                "temperature": "temperature",
+                "co2": "co2"
             },
             "sensor_bme680": {
                 "measurement_id": "id",
@@ -669,3 +679,62 @@ def filter_extreme_iqr_outliers(df, candidate_features, factor=5.0, lower_percen
     filtered_df = df[~outlier_mask].copy()
 
     return filtered_df, outlier_df
+
+
+
+def flag_outliers(data, features, id_col='measurement_id', model_path=os.path.join(os.path.dirname(__file__), 'svm_outlier_model.pkl')):
+    st.markdown("#### Outlier Detection with Pretrained SVM Model")
+    st.markdown("""
+    This function:
+    - Loads a pretrained SVM model pipeline (including scaler and classifier).
+    - Applies the model to the new dataset's features to predict outliers.
+    - Flags readings predicted as outliers.
+    - Displays diagnostic statistics about the SVM model (support vectors, coefficients, decision margins).
+    """)
+
+    # Load model
+    model = joblib.load(model_path)
+    st.markdown(f"### Loaded model")
+
+    # Predict outliers
+    X_new = data[features]
+    data = data.copy()  # avoid modifying the original DataFrame
+    predictions = model.predict(X_new)
+
+    # Add temporary column
+    data['_outlier_predicted'] = predictions
+
+    st.markdown(f"### Prediction complete")
+    st.write(f"Total records flagged as outliers: **{(predictions == 1).sum()}**")
+
+    # Extract SVC model from pipeline
+    svc = model.named_steps['svc']
+
+    # Diagnostics
+    st.markdown("### SVM Model Diagnostics")
+    st.markdown("- **Number of support vectors per class:**")
+    st.write(svc.n_support_)
+    st.markdown("- **Total number of support vectors:**")
+    st.write(svc.support_vectors_.shape[0])
+    st.markdown("- **Shape of support vectors matrix:**")
+    st.write(svc.support_vectors_.shape)
+    st.markdown("- **Intercept term (bias):**")
+    st.write(svc.intercept_)
+    st.markdown("- **Shape of dual coefficients matrix:**")
+    st.write(svc.dual_coef_.shape)
+
+    # Decision function statistics
+    decision_values = model.decision_function(X_new)
+    data['margin'] = decision_values
+    st.markdown("### Decision Function Statistics (distance from decision boundary)")
+    st.write({
+        "Min margin": decision_values.min(),
+        "Mean margin": decision_values.mean(),
+        "Max margin": decision_values.max()
+    })
+
+    # Separate flagged and cleaned, and drop the internal column
+    flagged = data[data['_outlier_predicted'] == 1].drop(columns=['_outlier_predicted'])
+    cleaned = data[data['_outlier_predicted'] == 0].drop(columns=['_outlier_predicted'])
+
+    return flagged, cleaned
