@@ -327,7 +327,7 @@ def show():
                 if disruptions_df.empty:
                     st.info("✅ No disruptions found.")
                 else:
-                    st.dataframe(disruptions_df[disruptions_df["predicted_irregularity"]==False])
+                    #st.dataframe(disruptions_df[disruptions_df["predicted_irregularity"]==False])
                     st.markdown("""
                         ### 📏 Disruption Grouping Thresholds
 
@@ -369,10 +369,22 @@ def show():
                     #st.dataframe(pivoted_df)
                     for group in disruptions_grouped['duration_group'].cat.categories:
                         st.markdown(f"##### Duration Group: {group}")
+
                         group_df = disruptions_grouped[disruptions_grouped['duration_group'] == group][
                             ['node_id', 'start', 'end', 'duration']
                         ].reset_index(drop=True)
+
+                        # Convert timedelta to hh:mm:ss format
+                        group_df['duration'] = group_df['duration'].apply(
+                            lambda d: str(pd.to_timedelta(d)).split('.')[0]  # Remove microseconds
+                        )
+
                         st.dataframe(group_df)
+                    
+                    
+
+
+
 
                     st.subheader("🌐 Network-Wide Disruptions")
                     st.markdown("""
@@ -395,9 +407,21 @@ def show():
                     network_disruptions = find_network_disruptions(disruptions_df, margin=user_margin)
                     if not network_disruptions.empty:
                         st.markdown("### 📋 Detected Network-Wide Disruptions")
-                        st.dataframe(network_disruptions)
+
+                        # Format each duration entry
+                        df_disp = network_disruptions.copy()
+                        df_disp['duration'] = df_disp['duration'].apply(
+                            lambda d: str(pd.to_timedelta(d)).split('.')[0]  # Removes microseconds
+                        )
+
+                        st.dataframe(df_disp)
+
+                        # Format total duration
                         total_duration = network_disruptions['duration'].sum()
-                        st.markdown(f"🕒 **Total Network-Wide Disruption Time:** `{total_duration}`")
+                        formatted_total_duration = str(pd.to_timedelta(total_duration)).split('.')[0]
+
+                        st.markdown(f"🕒 **Total Network-Wide Disruption Time:** `{formatted_total_duration}`")
+
                     else:
                         st.info("No network-wide disruptions were detected with the selected margin.")
 
@@ -440,19 +464,24 @@ def show():
                             "This helps highlight deviations or anomalies across multiple sensor measurements."
                         )
 
-                        # Calculate descriptive stats for faulty and normal separately
-                        faulty_stats = faulty_data[features].describe()
-                        normal_stats = normal_data[features].describe()
+                        # Calculate descriptive stats
+                        faulty_stats = faulty_data[features].describe().round(2)
+                        normal_stats = normal_data[features].describe().round(2)
 
-                        # Add prefixes to index to distinguish
-                        faulty_stats.index = ["Faulty: " + str(i) for i in faulty_stats.index]
-                        normal_stats.index = ["Normal: " + str(i) for i in normal_stats.index]
+                        # Rename index so both tables clearly label rows
+                        faulty_stats.index = [f"{i}" for i in faulty_stats.index]
+                        normal_stats.index = [f"{i}" for i in normal_stats.index]
 
-                        # Combine for side-by-side comparison
-                        comparison_stats = pd.concat([normal_stats, faulty_stats], axis=0)
+                        # Display side by side using Streamlit columns
+                        col1, col2 = st.columns(2)
 
-                        # Show in Streamlit without styling or formatting to avoid jinja2
-                        st.dataframe(comparison_stats.round(2))
+                        with col1:
+                            st.markdown("#### ✅ Normal Readings")
+                            st.dataframe(normal_stats)
+
+                        with col2:
+                            st.markdown("#### ⚠️ Faulty Readings")
+                            st.dataframe(faulty_stats)
 
                     else:
                         st.success("✅ No faulty nodes detected based on current model and thresholds.")
