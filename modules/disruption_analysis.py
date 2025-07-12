@@ -260,7 +260,40 @@ def show():
 
                     Use this visualization to detect patterns of data loss, communication issues, or node-specific outages.
                     """)
-                result = check_expected_vs_actual(df, start_date, end_date) 
+                
+                # User input for interval and jitter tolerance
+                with st.expander("⚙️ Reading Interval and Tolerance Settings", expanded=False):
+                    interval_seconds = st.number_input(
+                        "Expected Interval Between Readings (seconds)",
+                        min_value=0.000001,
+                        max_value=3600.0,
+                        value=10.0,
+                        step=0.1,
+                        format="%.6f",
+                        help="Expected time between readings. Supports microsecond resolution."
+                    )
+
+                    jitter_tolerance_seconds = st.number_input(
+                        "Jitter Tolerance (seconds)",
+                        min_value=0.0,
+                        max_value=60.0,
+                        value=10.0,
+                        step=0.1,
+                        format="%.6f",
+                        help="Allowed deviation from expected interval before a reading is considered missing."
+                    )
+
+                # Convert to timedelta if needed
+                interval = pd.to_timedelta(interval_seconds, unit='s')
+                jitter = pd.to_timedelta(jitter_tolerance_seconds, unit='s')
+
+                # Call function with float seconds or convert accordingly
+                result = check_expected_vs_actual(
+                    df, start_date, end_date,
+                    interval_seconds=interval.total_seconds(),
+                    jitter_tolerance_seconds=jitter.total_seconds()
+                )
+
                 plot_recorded_vs_missing(result)
 
                 st.markdown("""
@@ -612,15 +645,34 @@ def plot_recorded_vs_missing(results_df):
 
     plt.figure(figsize=(15, 6))
 
+    # Separate the two statuses
+    recorded_df = results_df[results_df["status"] == "recorded"]
+    missing_df = results_df[results_df["status"] == "missing"]
+
+    # Plot recorded readings (green circles)
     sns.scatterplot(
-        data=results_df,
+        data=recorded_df,
         x="timestamp",
         y="node_id",
-        hue="status",
+        color="green",
+        marker='o',
         s=10,
         alpha=0.8,
         linewidth=0,
-        palette={"recorded": "green", "missing": "#8B0000"}
+        label="recorded"
+    )
+
+    # Plot missing readings (red crosses)
+    sns.scatterplot(
+        data=missing_df,
+        x="timestamp",
+        y="node_id",
+        color="#8B0000",
+        marker='x',
+        s=30,
+        alpha=0.9,
+        linewidth=1,
+        label="missing"
     )
 
     plt.title("Recorded vs Missing Readings per Node Over Time", fontsize=14)
@@ -628,7 +680,7 @@ def plot_recorded_vs_missing(results_df):
     plt.xlabel("Timestamp")
     plt.legend(title="Status", loc="upper right")
 
-    # Optional: Add light horizontal lines to improve readability
+    # Optional: Light gridlines for nodes
     for i, node in enumerate(sorted(results_df['node_id'].unique())):
         plt.axhline(y=node, color='gray', linewidth=0.2, alpha=0.3)
 
