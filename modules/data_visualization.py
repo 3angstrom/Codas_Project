@@ -587,8 +587,9 @@ def check_and_remove_outliers(df: pd.DataFrame, table_name: str, use_iqr: bool =
         keep_mask = pd.Series(True, index=df_filtered.index)
 
         for col in numeric_cols:
-            q1 = df_filtered[col].quantile(0.01)
-            q3 = df_filtered[col].quantile(0.99999)
+            q1 = df_filtered[col].quantile(0.02)
+            q3 = df_filtered[col].quantile(0.98)
+            iqr_factor = 2.0
             iqr = q3 - q1
             lower_bound = q1 - iqr_factor * iqr
             upper_bound = q3 + iqr_factor * iqr
