@@ -794,6 +794,10 @@ def flag_outliers(data, features, id_col='measurement_id', model_path=os.path.jo
         "Max margin": decision_values.max()
     })
 
+
+    #Calling the plotting function
+    plot_decision_boundary_from_data(data, model, features, label_col='_outlier_predicted')
+
     # Separate flagged and cleaned, and drop the internal column
     flagged = data[data['_outlier_predicted'] == 1].drop(columns=['_outlier_predicted'])
     cleaned = data[data['_outlier_predicted'] == 0].drop(columns=['_outlier_predicted'])
@@ -821,3 +825,65 @@ def apply_bounds_filter(df, bounds):
     cleaned_df = df[mask]
     outliers_df = df[~mask]
     return cleaned_df, outliers_df
+
+
+
+
+
+def plot_decision_boundary_from_data(data, model, features, label_col='outlier_predicted'):
+    st.markdown("##### 🧠 SVM Decision Boundary Visualization")
+
+    st.markdown("""
+    This plot illustrates how the trained SVM model separates outliers from normal readings based on the selected **two features**.
+
+    **What this visualization shows:**
+    - The **colored background** represents the decision function values of the SVM classifier.
+      - The **boundary** (where decision function = 0) separates predicted outliers from clean readings.
+      - **Red and blue hues** show model confidence in prediction regions.
+    - The **data points** are plotted with their actual prediction labels.
+    - You can **select any two features** below to see how they contribute to the decision boundary.
+
+    **Note**: All other model features are fixed at their mean values to allow a 2D projection.
+    """)
+
+    # Feature selection (2D)
+    selected_feats = st.multiselect("Select 2 features to visualize", features, default=features[:2], max_selections=2)
+    if len(selected_feats) != 2:
+        st.warning("Please select exactly 2 features to visualize the decision boundary.")
+        return
+
+    feat_x, feat_y = selected_feats
+
+    # Get scaler and SVC from pipeline
+    scaler = model.named_steps['standardscaler']
+    svc = model.named_steps['svc']
+
+    # Create mesh grid for plotting
+    x_min, x_max = data[feat_x].min() - 1, data[feat_x].max() + 1
+    y_min, y_max = data[feat_y].min() - 1, data[feat_y].max() + 1
+    xx, yy = np.meshgrid(np.linspace(x_min, x_max, 200),
+                         np.linspace(y_min, y_max, 200))
+    grid = np.c_[xx.ravel(), yy.ravel()]
+
+    # Create full feature matrix with mean values
+    X_grid = pd.DataFrame(np.tile(data[features].mean().values, (grid.shape[0], 1)), columns=features)
+    X_grid[feat_x] = grid[:, 0]
+    X_grid[feat_y] = grid[:, 1]
+
+    # Standardize and compute decision function
+    X_grid_std = scaler.transform(X_grid)
+    Z = svc.decision_function(X_grid_std).reshape(xx.shape)
+
+    # Plotting
+    fig, ax = plt.subplots(figsize=(8, 6))
+    contour = ax.contourf(xx, yy, Z, levels=20, cmap="coolwarm", alpha=0.6)
+    fig.colorbar(contour, ax=ax, label='Decision function')
+
+    sns.scatterplot(data=data, x=feat_x, y=feat_y, hue=label_col, palette="Set1", edgecolor='k', ax=ax)
+
+    ax.set_title("SVM Decision Boundary")
+    ax.set_xlabel(feat_x)
+    ax.set_ylabel(feat_y)
+    ax.grid(True)
+
+    st.pyplot(fig)
