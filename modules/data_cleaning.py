@@ -706,7 +706,7 @@ def filter_burst_duplicates(df, sensor_columns=None, time_interval_sec=10):
 
 
 
-def filter_extreme_iqr_outliers(df, candidate_features, factor=5.0, lower_percentile=0.2, upper_percentile=0.98):
+def filter_extreme_iqr_outliers(df, candidate_features, factor=2.0, lower_percentile=0.2, upper_percentile=0.98):
     """
     Remove extreme outliers from the DataFrame using IQR filtering.
 
