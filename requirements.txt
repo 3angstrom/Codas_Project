@@ -11,4 +11,4 @@ watchdog
 scipy>=1.11.0
 scikit-learn>=1.3.0
 joblib>=1.4.2
-tensorflow>=2.12.0
+tensorflow
