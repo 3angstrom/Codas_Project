@@ -29,7 +29,8 @@ from tensorflow.keras.optimizers import Adam
 from tensorflow.keras.callbacks import EarlyStopping
 import matplotlib.pyplot as plt
 import tempfile
-
+from sklearn.cluster import KMeans
+from scipy.stats import zscore
 
 load_dotenv()
 
@@ -59,6 +60,89 @@ TABLES_SCHEMA = {
         'metrics': ['mass_conc_pm2_5', 'mass_conc_pm10', 'particle_size']
     }
 }
+
+
+def filter_by_date(data, start_date, end_date):
+    return data[(data["timestamp"] >= start_date) & (data["timestamp"] <= end_date)]
+
+
+
+def detect_process_days(df):
+    df = df.copy()
+    df = df.dropna()
+    
+    # Extract time features
+    df["hour"] = df["timestamp"].dt.hour
+    df["working_hours"] = df["hour"].between(8, 18)
+
+    # Columns to normalize
+    features_to_scale = [
+        'gas_resistance', 'co2',
+        'mass_conc_pm2_5', 'mass_conc_pm10',
+        'num_conc_pm2_5', 'num_conc_pm10',
+        'particle_size'
+    ]
+    
+    # Time columns to keep
+    time_columns = ['timestamp', 'hour', 'working_hours']
+
+    # Scale features
+    scaler = StandardScaler()
+    scaled_values = scaler.fit_transform(df[features_to_scale])
+    df_scaled_features = pd.DataFrame(scaled_values, columns=features_to_scale, index=df.index)
+
+    # Filter out outliers (z-score < 3)
+    z_scores = df_scaled_features.apply(zscore)
+    keep_rows = (z_scores.abs() < 3).all(axis=1)
+    
+    df_scaled = pd.concat([df[time_columns], df_scaled_features], axis=1)
+    df_no_outliers = df_scaled[keep_rows]
+    df_no_outliers["date"] = df_no_outliers["timestamp"].dt.date
+
+    # Enhanced daily summary
+    def summarize_day(group):
+        working = group[group["working_hours"]]
+        non_working = group[~group["working_hours"]]
+
+        summary = {}
+        for feature in features_to_scale:
+            summary[f"{feature}_working_mean"] = working[feature].mean()
+            summary[f"{feature}_non_working_mean"] = non_working[feature].mean()
+            summary[f"{feature}_working_std"] = working[feature].std()
+            summary[f"{feature}_non_working_std"] = non_working[feature].std()
+        return pd.Series(summary)
+    
+
+    enhanced_daily = df_no_outliers.groupby("date").apply(summarize_day)
+    daily_mean = df_no_outliers.groupby("date")[features_to_scale].mean()
+
+    # Clustering
+    kmeans = KMeans(n_clusters=2, random_state=42)
+    numeric_cols = enhanced_daily.select_dtypes(include=['number']).columns
+    numeric_cols = enhanced_daily.select_dtypes(include=['number']).columns
+    enhanced_daily[numeric_cols] = enhanced_daily[numeric_cols].fillna(enhanced_daily[numeric_cols].mean())
+    clusters = kmeans.fit_predict(enhanced_daily[numeric_cols])
+
+    enhanced_daily["cluster"] = clusters
+    daily_mean["cluster"] = clusters
+
+    # Label clusters
+    cluster_summary = enhanced_daily.groupby("cluster").mean()
+    if cluster_summary["co2_working_mean"].iloc[0] < cluster_summary["co2_working_mean"].iloc[1]:
+        cluster_mapping = {0: "baseline", 1: "process"}
+    else:
+        cluster_mapping = {0: "process", 1: "baseline"}
+
+    enhanced_daily["label"] = enhanced_daily["cluster"].map(cluster_mapping)
+    daily_mean["label"] = daily_mean["cluster"].map(cluster_mapping)
+
+    # Extract dates
+    process_days = enhanced_daily[enhanced_daily["label"] == "process"].index
+    baseline_days = enhanced_daily[enhanced_daily["label"] == "baseline"].index
+
+    return process_days
+
+
 
 def cyclic_encode(series, max_val):
     return np.sin(2 * np.pi * series / max_val), np.cos(2 * np.pi * series / max_val)
@@ -94,6 +178,82 @@ def cyclic_encode(value, max_val):
     cos_val = np.cos(2 * np.pi * value / max_val)
     return sin_val, cos_val
 
+def detect_process_days(df):
+    df = df.copy()
+    df = df.dropna()
+    
+    # Extract time features
+    df["hour"] = df["timestamp"].dt.hour
+    df["working_hours"] = df["hour"].between(8, 18)
+
+    # Columns to normalize
+    features_to_scale = [
+        'gas_resistance', 'co2',
+        'mass_conc_pm2_5', 'mass_conc_pm10',
+        'num_conc_pm2_5', 'num_conc_pm10',
+        'particle_size'
+    ]
+    
+    # Time columns to keep
+    time_columns = ['timestamp', 'hour', 'working_hours']
+
+    # Scale features
+    scaler = StandardScaler()
+    scaled_values = scaler.fit_transform(df[features_to_scale])
+    df_scaled_features = pd.DataFrame(scaled_values, columns=features_to_scale, index=df.index)
+
+    # Filter out outliers (z-score < 3)
+    z_scores = df_scaled_features.apply(zscore)
+    keep_rows = (z_scores.abs() < 3).all(axis=1)
+    
+    df_scaled = pd.concat([df[time_columns], df_scaled_features], axis=1)
+    df_no_outliers = df_scaled[keep_rows]
+    df_no_outliers["date"] = df_no_outliers["timestamp"].dt.date
+
+    # Enhanced daily summary
+    def summarize_day(group):
+        working = group[group["working_hours"]]
+        non_working = group[~group["working_hours"]]
+
+        summary = {}
+        for feature in features_to_scale:
+            summary[f"{feature}_working_mean"] = working[feature].mean()
+            summary[f"{feature}_non_working_mean"] = non_working[feature].mean()
+            summary[f"{feature}_working_std"] = working[feature].std()
+            summary[f"{feature}_non_working_std"] = non_working[feature].std()
+        return pd.Series(summary)
+    
+
+    enhanced_daily = df_no_outliers.groupby("date").apply(summarize_day)
+    daily_mean = df_no_outliers.groupby("date")[features_to_scale].mean()
+
+    # Clustering
+    kmeans = KMeans(n_clusters=2, random_state=42)
+    numeric_cols = enhanced_daily.select_dtypes(include=['number']).columns
+    numeric_cols = enhanced_daily.select_dtypes(include=['number']).columns
+    enhanced_daily[numeric_cols] = enhanced_daily[numeric_cols].fillna(enhanced_daily[numeric_cols].mean())
+    clusters = kmeans.fit_predict(enhanced_daily[numeric_cols])
+
+    enhanced_daily["cluster"] = clusters
+    daily_mean["cluster"] = clusters
+
+    # Label clusters
+    cluster_summary = enhanced_daily.groupby("cluster").mean()
+    if cluster_summary["co2_working_mean"].iloc[0] < cluster_summary["co2_working_mean"].iloc[1]:
+        cluster_mapping = {0: "baseline", 1: "process"}
+    else:
+        cluster_mapping = {0: "process", 1: "baseline"}
+
+    enhanced_daily["label"] = enhanced_daily["cluster"].map(cluster_mapping)
+    daily_mean["label"] = daily_mean["cluster"].map(cluster_mapping)
+
+    # Extract dates
+    process_days = enhanced_daily[enhanced_daily["label"] == "process"].index
+    baseline_days = enhanced_daily[enhanced_daily["label"] == "baseline"].index
+
+    return process_days
+
+
 def show():
     st.header("📈 CO₂ Prediction using BME680 Readings")
     st.markdown("Predict CO₂ levels from the SCD30 sensor based on features from the BME680 sensor.")
@@ -102,7 +262,7 @@ def show():
 
     st.subheader("🧠 Model Overview")
     st.markdown("""
-    We have trained two neural network models to predict **CO₂ levels** from **BME680 sensor data**:""")
+    We have trained two neural network models to predict **CO₂ levels** from **BME680 sensor data** for the IMF lab data:""")
 
     col1, col2 = st.columns(2)
 
@@ -111,7 +271,7 @@ def show():
         st.markdown("""
         **Features:**  
         - `gas_resistance`  
-        - Time features (`hour`, `day`, etc.)
+        - Time features (`month`, `week number`, `day of week`, `hour`, etc.)
 
         **Accuracy:**  
         - ✅ 73.05% within ±5% tolerance  
@@ -123,14 +283,14 @@ def show():
         st.markdown("""
         **Features:**  
         - `gas_resistance`, `temperature`, `humidity`, `pressure`  
-        - Time features (`hour`, `day`, etc.)
+        - Time features (`month`, `week number`, `day of week`, `hour`, etc.)
 
         **Accuracy:**  
         - ✅ 76.19% within ±5% tolerance  
         - ✅ 95.91% within ±10% tolerance
         """)
 
-    st.markdown("You can either use one of these models or train a new model using your selected data:")
+    st.markdown("You can either select one of the pre-trained models to predict CO₂ levels for the IMF Lab, or if you are working with data from a different setting, you can train a custom model based on your selected data.")
 
     #model_choice = st.radio(
     #    "🔧 What would you like to do?",
@@ -311,7 +471,7 @@ def show():
 
 
                 if st.button("📈 Predict CO₂ Level"):
-                    if gas_resistance is None or input_date is None or node_id is None or hour is None:
+                    if temperature_bme is None or humidity_bme is None or pressure is None or gas_resistance is None or input_date is None or node_id is None or hour is None:
                         st.warning("Please enter all fields.")
                     else:
                         try:
@@ -399,12 +559,7 @@ def show():
                 st.warning("No tables found in the database.")
                 conn.close()
                 return
-            
-            # Filter tables with 'bme680' or 'scd30' in the name (case-insensitive)
-            target_tables = [t for t in available_tables if 'bme680' in t.lower() or 'scd30' in t.lower()]
-
-
-        
+                    
             st.subheader("📅 Select date range of data you want to use to train the model")
         
             min_date, max_date, default_start, default_end = get_date_range_for_table(conn)
@@ -418,6 +573,7 @@ def show():
                     max_value=max_date,
                     key="db_start_date"
                 )
+                start_date = pd.to_datetime(start_date)
         
             with col2:
                 end_date = st.date_input(
@@ -427,12 +583,39 @@ def show():
                     max_value=max_date,
                     key="db_end_date"
                 )
+                end_date = pd.to_datetime(end_date)
         
             # Validate date range
             if start_date > end_date:
                 st.error("Start date must be before end date.")
                 conn.close()
-                return
+                
+            query = f"""SELECT DISTINCT node_id AS unique_node_id FROM measurements"""
+            available_node_ids = pd.read_sql_query(query, conn)
+            available_node_ids = sorted(available_node_ids['unique_node_id'])
+
+
+            
+            
+            with st.expander("✅ Node Selection", expanded=True):
+                # Hardcoded default nodes
+                default_nodes = [9, 12, 10, 6, 8, 11, 7]
+
+                # Filter defaults to ensure they exist in the data
+                valid_default_nodes = [node for node in default_nodes if node in available_node_ids]
+
+                # Sidebar multiselect
+                nodes = st.multiselect(
+                    "Select node(s) to include",
+                    options=available_node_ids,
+                    default=valid_default_nodes
+                )
+                
+                if not nodes:
+                    st.warning("Please select at least one node to continue.")
+
+                nodes = sorted(nodes)
+                    
             
             
 
@@ -448,7 +631,80 @@ def show():
             if model_train_type == "-- Select Model type --":
                 st.info("Please select a model_type to continue.")
 
-            if st.button("Create model"):
+            num_of_epochs = st.text_input("Enter Number of Epochs you want to train the model for:")
+            try:
+                num_of_epochs = int(num_of_epochs)
+            except ValueError:
+                st.error("Please enter a valid number.")
+                num_of_epochs = None
+
+            if st.button("Create model"):                           
+
+
+                try:
+                    with st.spinner("Getting Process dates..."):
+                        query = f"""SELECT * from measurements m where timestamp >= '{start_date}' AND m.timestamp <= '{end_date} 23:59:59'"""
+                        data = pd.read_sql_query(query, conn)
+                        data["timestamp"] = pd.to_datetime(data["timestamp"])
+                        st.write("Reading measurements table complete✅")
+
+
+                        query = f"""SELECT * from sensor_bme680 where measurement_id IN (SELECT DISTINCT id from measurements m where timestamp >= '{start_date}' AND m.timestamp <= '{end_date} 23:59:59')"""
+                        bme680 = pd.read_sql_query(query, conn)
+                        bme680 = bme680.rename(columns={"id": "idbme", "measurement_id": "id"})
+                        data = data.merge(bme680, on="id", how="left")
+                        st.write("Reading sensor_bme680 table complete ✅")
+
+                        query = f"""SELECT * from sensor_scd30 where measurement_id IN (SELECT DISTINCT id from measurements m where timestamp >= '{start_date}' AND m.timestamp <= '{end_date} 23:59:59')"""
+                        scd30 = pd.read_sql_query(query, conn)
+                        scd30 = scd30.rename(columns={"id": "idscd", "measurement_id": "id", "temperature": "temperature_scd", "humidity": "humidity_scd"})
+                        data = data.merge(scd30, on="id", how="left")
+                        st.write("Reading sensor_scd30 table complete ✅")
+
+                        query = f"""SELECT * from sensor_sps30 where measurement_id IN (SELECT DISTINCT id from measurements m where timestamp >= '{start_date}' AND m.timestamp <= '{end_date} 23:59:59')"""
+                        sps30 = pd.read_sql_query(query, conn)
+                        sps30 = sps30.rename(columns={"id": "idsps", "measurement_id": "id"})
+                        data = data.merge(sps30, on="id", how="left")
+                        st.write("Reading sensor_sps30 table complete ✅")
+
+                        data.drop(columns=['idbme', 'idsps', 'idscd', 'num_conc_pm4', 'num_conc_pm0_5', 'num_conc_pm1', 'mass_conc_pm4', 'mass_conc_pm1'], inplace=True)
+
+                        cols_to_scale = ['co2', 'temperature', 'humidity', 'temperature_scd', 'humidity_scd', 'pressure', 'mass_conc_pm2_5', 'mass_conc_pm10', 'num_conc_pm2_5', 'num_conc_pm10']
+                        
+                        # Ensure only existing and numeric columns are scaled
+                        cols_to_scale_present = [col for col in cols_to_scale if col in data.columns]
+                        data[cols_to_scale_present] = data[cols_to_scale_present].apply(pd.to_numeric, errors='coerce')
+                        data[cols_to_scale_present] = data[cols_to_scale_present] * 1e-2
+
+
+                        chunk_start = start_date
+                        
+                        list_process_days = []
+                        while chunk_start < end_date:
+                            if chunk_start.month == 12:
+                                chunk_end = datetime(chunk_start.year + 1, 1, 1)
+                            else:
+                                chunk_end = datetime(chunk_start.year, chunk_start.month + 1, 1)
+
+                            # Limit chunk_end to final end_date
+                            if chunk_end > end_date:
+                                chunk_end = end_date
+
+
+                            chunk = filter_by_date(data, chunk_start, chunk_end)
+
+                            if not chunk.empty:
+                                process_days = detect_process_days(chunk)
+                                list_process_days.extend(process_days.tolist())
+                            
+                            chunk_start = chunk_end # move to next
+
+                         
+                    st.success("✅ Process dates identified")
+        
+                except Exception as e:
+                    st.error(f"Error getting process dates: {str(e)}")
+
                 query = f"""
                 SELECT m.timestamp, m.node_id, b.temperature, b.humidity, b.pressure, b.gas_resistance, s.co2
                 FROM measurements m
@@ -463,41 +719,56 @@ def show():
                 try:
                     with st.spinner("Loading data..."):
                         df = pd.read_sql_query(query, conn)
+                        df = df.dropna()
+                        df['timestamp'] = pd.to_datetime(df['timestamp'], errors='coerce')
+                        
+
+                        list_process_days = pd.to_datetime(list_process_days)
+
+                        list_process_days = [d.date() for d in list_process_days]
+
+                        df = df[df['timestamp'].dt.date.isin(list_process_days)]
+
+                        dt_series = pd.to_datetime(df['timestamp'])
+
+                        # need to get these dates as process days output for the range between start_date and end_date
+                        specific_dates = list_process_days
+                        specific_dates = pd.to_datetime(specific_dates).date
+                        mask_working_hours = (
+                            (dt_series.dt.time >= pd.to_datetime("09:00").time()) & 
+                            (dt_series.dt.time <= pd.to_datetime("18:00").time())
+                        )
+                        mask_specific_dates = dt_series.dt.date.isin(specific_dates)
+                        combined_mask = mask_working_hours & mask_specific_dates
+
+                        dataset = df[combined_mask] 
+
+
+                        
                     st.success("✅ Data has been successfully loaded!")
             
 
                 except Exception as e:
                     st.error(f"Error loading data: {str(e)}")
-                
-                try:
-                    with st.spinner("Cleaning data..."):
-                        df 
-                    st.success("✅ Data has been successfully cleaned!")
             
-
-                except Exception as e:
-                    st.error(f"Error loading data: {str(e)}")
-            
-                dt_series = pd.to_datetime(df['timestamp'])
-
-                # need to get these dates as process days output for the range between start_date and end_date
-                specific_dates = ["2021-01-22","2021-01-23"]
-                specific_dates = pd.to_datetime(specific_dates).date
-                mask_working_hours = (
-                    (dt_series.dt.time >= pd.to_datetime("09:00").time()) & 
-                    (dt_series.dt.time <= pd.to_datetime("18:00").time())
-                )
-                mask_specific_dates = dt_series.dt.date.isin(specific_dates)
-                combined_mask = mask_working_hours & mask_specific_dates
-
-                df_working_hours = df[combined_mask]
-                nodes = [9, 12, 10, 6, 8, 11, 7]
-                dataset =  df_working_hours[df_working_hours['node_id'].isin(nodes)]            
 
                 if model_train_type == "Model A (Gas Resistance + Time)":
                     try:
                         with st.spinner("Preparing data..."):
                             dataset_gas_res = dataset[['node_id', 'timestamp', 'gas_resistance', 'co2']].copy()
+                            cols_to_scale = ['co2']
+                        
+                            # Ensure only existing and numeric columns are scaled
+                            cols_to_scale_present = [col for col in cols_to_scale if col in dataset_gas_res.columns]
+                            dataset_gas_res[cols_to_scale_present] = dataset_gas_res[cols_to_scale_present].apply(pd.to_numeric, errors='coerce')
+                            dataset_gas_res[cols_to_scale_present] = dataset_gas_res[cols_to_scale_present] * 1e-2
+
+                            # we will use it for model creation and while testing
+                            with open("resources/A/used_node_ids.txt", "w") as f:
+                                for node_id in nodes:
+                                    f.write(f"{node_id}\n")
+
+
                         st.success("✅ Data has been successfully prepared!")
 
                     except Exception as e:
@@ -507,6 +778,18 @@ def show():
                     try:
                         with st.spinner("Preparing data..."):
                             dataset_gas_res = dataset[['node_id', 'timestamp', 'temperature', 'humidity', 'pressure', 'gas_resistance', 'co2']].copy()
+                            cols_to_scale = ['co2', 'temperature', 'humidity', 'pressure']
+                        
+                            # Ensure only existing and numeric columns are scaled
+                            cols_to_scale_present = [col for col in cols_to_scale if col in dataset_gas_res.columns]
+                            dataset_gas_res[cols_to_scale_present] = dataset_gas_res[cols_to_scale_present].apply(pd.to_numeric, errors='coerce')
+                            dataset_gas_res[cols_to_scale_present] = dataset_gas_res[cols_to_scale_present] * 1e-2
+
+                            # we will use it for model creation and while testing
+                            with open("resources/B/used_node_ids.txt", "w") as f:
+                                for node_id in nodes:
+                                    f.write(f"{node_id}\n")
+
                         st.success("✅ Data has been successfully prepared!")
 
                     except Exception as e:
@@ -543,11 +826,30 @@ def show():
                         dataset_gas_res.drop(columns=['hour', 'dayofweek', 'month'], inplace=True)
                         # Keep week_number numeric, or drop it if you want to use cyclic encoding
 
+                        dataset_gas_res['node_id'] = dataset_gas_res['node_id'].astype(int) # typecasting
+
+                        dataset_gas_res['node_id'] = pd.Categorical(
+                            dataset_gas_res['node_id'],
+                            categories = nodes
+                        )
+
                         # One-hot encode 'node_id'
                         dataset_gas_res = pd.get_dummies(dataset_gas_res, columns=['node_id'], prefix='node')
 
                         # Drop timestamp (not used directly)
                         dataset_gas_res.drop(columns='timestamp', inplace=True)
+
+                        if model_train_type == "Model A (Gas Resistance + Time)":
+                            with open("resources/A/dataset_columns.txt", "w") as f:
+                                for col in dataset_gas_res.columns:
+                                    f.write(col + "\n")
+                        elif model_train_type == "Model B (All BME680 Features + Time)":
+                            with open("resources/B/dataset_columns.txt", "w") as f:
+                                for col in dataset_gas_res.columns:
+                                    f.write(col + "\n")
+
+
+
 
                     st.success("✅ Feature Engineering completed!")
                 
@@ -598,7 +900,7 @@ def show():
                         # Train the model with early stopping
                         history = model_early_stop.fit(
                             X_train_scaled, y_train,
-                            epochs=100,  # enough epochs to let early stopping kick in      
+                            epochs=num_of_epochs,  # enough epochs to let early stopping kick in      
                             batch_size=32,
                             validation_split=0.1,
                             verbose=1,
@@ -614,15 +916,6 @@ def show():
                 except Exception as e:
                     st.error(f"Error training model: {str(e)}")
 
-                # Optional: Plot training and validation loss
-                #plt.plot(history.history['loss'], label='Train Loss')
-                #plt.plot(history.history['val_loss'], label='Val Loss')
-                #plt.xlabel('Epoch')
-                #plt.ylabel('MAE')
-                #plt.legend()
-                #plt.grid(True)
-                #plt.title('Training vs Validation Loss')
-                #plt.show()
 
                 # Plot training and validation loss
                 fig, ax = plt.subplots()
@@ -683,7 +976,7 @@ def show():
                         st.success("✅ Model and scaler saved!")
 
                     except Exception as e:
-                        st.error(f"Error preparing data: {str(e)}")
+                        st.error(f"Error saving scaler and model: {str(e)}")
                 
                 elif model_train_type == "Model B (All BME680 Features + Time)":
                     try:
@@ -696,7 +989,7 @@ def show():
                         st.success("✅ Model and scaler saved!")
 
                     except Exception as e:
-                        st.error(f"Error preparing data: {str(e)}")
+                        st.error(f"Error saving scaler and model: {str(e)}")
 
 
 
@@ -763,8 +1056,13 @@ def show():
                 st.subheader("📝 Provide Input for Prediction")
 
                 # Input fields
-                node_id = st.selectbox("Select Node ID", options=[6,7,8,9,10,11,12], index=0)
-                st.subheader("📅 Enter Timestamp and Node Info")
+                with open("resources/A/used_node_ids.txt", "r") as f:
+                    options = [line.strip() for line in f if line.strip()]
+
+                options = sorted(options)
+
+                node_id = st.selectbox("Select Node ID", options=options, index=0)
+                
 
                 # Ask for date and time separately
                 input_date = st.date_input("Select Date", value=date.today())
@@ -783,7 +1081,7 @@ def show():
                     gas_resistance = float(gas_resistance_text)
                 except ValueError:
                     st.error("Please enter a valid number.")
-                    hour = None
+                    gas_resistance = None
 
 
                 if st.button("📈 Predict CO₂ Level"):
@@ -804,7 +1102,7 @@ def show():
                             week_sin, week_cos = cyclic_encode(week_number, 52)
 
                             # One-hot encoding for node_id
-                            node_cols = [f"node_{i}" for i in range(6, 13)]
+                            node_cols = [f"node_{i}" for i in options]
                             node_encoding = {col: False for col in node_cols}
                             if f"node_{node_id}" in node_encoding:
                                 node_encoding[f"node_{node_id}"] = True
@@ -826,15 +1124,16 @@ def show():
 
                             input_df = pd.DataFrame([input_dict])
 
-                            # ⚠️ Ensure feature columns match training order (optional but safer)
-                            expected_columns = [
-                                'gas_resistance', 'week_number', 'hour_sin', 'hour_cos',
-                                'dayofweek_sin', 'dayofweek_cos', 'month_sin', 'month_cos',
-                                'week_number_sin', 'week_number_cos',
-                                'node_6', 'node_7', 'node_8', 'node_9', 'node_10', 'node_11', 'node_12'
-                            ]
+                            # Read the column order from the file
+                            with open("resources/A/dataset_columns.txt", "r") as f:
+                                expected_columns = [line.strip() for line in f if line.strip()]
+                            
+                            expected_columns = [col for col in expected_columns if col != 'co2']
+
+
                             input_df = input_df[expected_columns]
 
+                            
                             # Scale input
                             scaled_input = scaler.transform(input_df)
 
@@ -861,8 +1160,13 @@ def show():
                 st.subheader("📝 Provide Input for Prediction")
 
                 # Input fields
-                node_id = st.selectbox("Select Node ID", options=[6,7,8,9,10,11,12], index=0)
-                st.subheader("📅 Enter Timestamp and Node Info")
+                with open("resources/B/used_node_ids.txt", "r") as f:
+                    options = [line.strip() for line in f if line.strip()]
+
+                options = sorted(options)
+
+                node_id = st.selectbox("Select Node ID", options=options, index=0)
+                
 
                 # Ask for date and time separately
                 input_date = st.date_input("Select Date", value=date.today())
@@ -881,7 +1185,7 @@ def show():
                     gas_resistance = float(gas_resistance_text)
                 except ValueError:
                     st.error("Please enter a valid number.")
-                    hour = None
+                    gas_resistance = None
 
 
                 temperature_text = st.text_input("Enter temperature.")
@@ -889,7 +1193,7 @@ def show():
                     temperature = float(temperature_text)
                 except ValueError:
                     st.error("Please enter a valid number.")
-                    hour = None
+                    temperature = None
 
 
                 humidity_text = st.text_input("Enter humidity.")
@@ -897,7 +1201,7 @@ def show():
                     humidity = float(humidity_text)
                 except ValueError:
                     st.error("Please enter a valid number.")
-                    hour = None
+                    humidity = None
 
 
                 pressure_text = st.text_input("Enter pressure.")
@@ -905,7 +1209,7 @@ def show():
                     pressure = float(pressure_text)
                 except ValueError:
                     st.error("Please enter a valid number.")
-                    hour = None
+                    pressure = None
 
 
 
@@ -927,7 +1231,7 @@ def show():
                             week_sin, week_cos = cyclic_encode(week_number, 52)
 
                             # One-hot encoding for node_id
-                            node_cols = [f"node_{i}" for i in range(6, 13)]
+                            node_cols = [f"node_{i}" for i in options]
                             node_encoding = {col: False for col in node_cols}
                             if f"node_{node_id}" in node_encoding:
                                 node_encoding[f"node_{node_id}"] = True
@@ -952,13 +1256,13 @@ def show():
 
                             input_df = pd.DataFrame([input_dict])
 
-                            # ⚠️ Ensure feature columns match training order (optional but safer)
-                            expected_columns = [
-                                'temperature', 'humidity', 'pressure', 'gas_resistance', 'week_number', 'hour_sin', 'hour_cos',
-                                'dayofweek_sin', 'dayofweek_cos', 'month_sin', 'month_cos',
-                                'week_number_sin', 'week_number_cos',
-                                'node_6', 'node_7', 'node_8', 'node_9', 'node_10', 'node_11', 'node_12'
-                            ]
+                            # Read the column order from the file
+                            with open("resources/B/dataset_columns.txt", "r") as f:
+                                expected_columns = [line.strip() for line in f if line.strip()]
+                            
+                            expected_columns = [col for col in expected_columns if col != 'co2']
+                            
+                            
                             input_df = input_df[expected_columns]
 
                             # Scale input
