@@ -35,6 +35,22 @@ SENSOR_TABLES_SCHEMA = {
     }
 }
 
+def get_data_date_range(conn):
+    """Get the date range from the measurements table"""
+    try:
+        date_query = "SELECT MIN(timestamp) as min_date, MAX(timestamp) as max_date FROM measurements"
+        date_df = pd.read_sql_query(date_query, conn)
+        
+        if not date_df.empty and date_df['min_date'].iloc[0]:
+            min_date = pd.to_datetime(date_df['min_date'].iloc[0]).date()
+            max_date = pd.to_datetime(date_df['max_date'].iloc[0]).date()
+            return min_date, max_date
+        else:
+            # Fallback dates
+            return datetime(2021, 1, 1).date(), datetime(2022, 12, 31).date()
+    except:
+        return datetime(2021, 1, 1).date(), datetime(2022, 12, 31).date()
+
 def show():
     st.header("🔎 SQL Query Interface")
     st.markdown("Execute custom SQL queries on your sensor database.")
@@ -57,6 +73,9 @@ def show():
             st.warning("No tables found in the database.")
             conn.close()
             return
+        
+        # Get data date range for dynamic options
+        min_date, max_date = get_data_date_range(conn)
         
         # Display available tables and schema with sensor-specific information
         with st.expander("📋 Sensor Database Schema", expanded=False):
@@ -94,13 +113,27 @@ def show():
         
         with col3:
             if helper_table != "None":
-                time_period = st.selectbox("Time period:", ["Last 7 Days", "Last Month", "Dec 2022", "All 2022"], key="helper_period")
+                # Generate dynamic time period options based on actual data
+                time_period_options = ["Last 7 Days", "Last Month"]
+                
+                # Add the most recent complete month if we have data
+                if max_date.day > 1:  # Not the first day of month
+                    prev_month = max_date.replace(day=1) - timedelta(days=1)
+                    time_period_options.append(f"{prev_month.strftime('%b %Y')}")
+                
+                # Add yearly options for available years
+                data_start_year = min_date.year
+                data_end_year = max_date.year
+                for year in range(data_end_year, data_start_year - 1, -1):
+                    time_period_options.append(f"All {year}")
+                
+                time_period = st.selectbox("Time period:", time_period_options, key="helper_period")
         
         # Generate smart sensor query
         if helper_table != "None" and st.button("Generate Sensor Query"):
             try:
-                # Set date range based on period (using 2022 end as reference)
-                ref_date = datetime(2022, 12, 31).date()
+                # Set date range based on period (using max_date as reference)
+                ref_date = max_date
                 
                 if time_period == "Last 7 Days":
                     start_date = ref_date - timedelta(days=7)
@@ -108,12 +141,35 @@ def show():
                 elif time_period == "Last Month":
                     start_date = ref_date - timedelta(days=30)
                     end_date = ref_date
-                elif time_period == "Dec 2022":
-                    start_date = datetime(2022, 12, 1).date()
-                    end_date = datetime(2022, 12, 31).date()
-                elif time_period == "All 2022":
-                    start_date = datetime(2022, 1, 1).date()
-                    end_date = datetime(2022, 12, 31).date()
+                elif time_period.startswith("All "):
+                    # Handle "All YYYY" format
+                    year = int(time_period.split()[1])
+                    start_date = datetime(year, 1, 1).date()
+                    end_date = datetime(year, 12, 31).date()
+                    # Ensure dates are within actual data range
+                    start_date = max(start_date, min_date)
+                    end_date = min(end_date, max_date)
+                elif len(time_period.split()) == 2:
+                    # Handle "Mon YYYY" format (e.g., "Dec 2022")
+                    try:
+                        month_year = datetime.strptime(time_period, "%b %Y").date()
+                        start_date = month_year.replace(day=1)
+                        # Get last day of month
+                        if month_year.month == 12:
+                            end_date = datetime(month_year.year + 1, 1, 1).date() - timedelta(days=1)
+                        else:
+                            end_date = datetime(month_year.year, month_year.month + 1, 1).date() - timedelta(days=1)
+                        # Ensure dates are within actual data range
+                        start_date = max(start_date, min_date)
+                        end_date = min(end_date, max_date)
+                    except ValueError:
+                        # Fallback to last month if parsing fails
+                        start_date = ref_date - timedelta(days=30)
+                        end_date = ref_date
+                else:
+                    # Default fallback
+                    start_date = ref_date - timedelta(days=30)
+                    end_date = ref_date
                 
                 if helper_table == "measurements":
                     smart_query = f"""-- Smart Sensor Query: {time_period} from {helper_table}
