@@ -321,95 +321,272 @@ def show():
                     model = load_model('pretrained/all_data_model_just_gas.h5')  # Keras model
                     scaler = joblib.load('pretrained/all_data_scaler_just_gas.pkl')  # Feature scaler
                 st.success("Model A loaded successfully!")
-                st.subheader("📝 Provide Input for Prediction")
-
-                # Input fields
-                node_id = st.selectbox("Select Node ID", options=[6,7,8,9,10,11,12], index=0)
-                st.subheader("📅 Enter Timestamp and Node Info")
-
-                # Ask for date and time separately
-                input_date = st.date_input("Select Date", value=date.today())
-                hour_text = st.text_input("Enter Hour (0–23)")
-                try:
-                    hour = int(hour_text)
-                    if not 0 <= hour <= 23:
-                        st.error("Hour must be between 0 and 23.")
-                        hour = None
-                except ValueError:
-                    st.error("Please enter a valid number.")
-                    hour = None
-                
-                gas_resistance_text = st.text_input("Enter gas resistance.")
-                try:
-                    gas_resistance = float(gas_resistance_text)
-                except ValueError:
-                    st.error("Please enter a valid number.")
-                    hour = None
-
-
-                if st.button("📈 Predict CO₂ Level"):
-                    if gas_resistance is None or input_date is None or node_id is None or hour is None:
-                        st.warning("Please enter all fields.")
-                    else:
-                        try:
-                            # Extract time features
-                            week_number = input_date.isocalendar().week
-                            hour = hour
-                            dayofweek = input_date.weekday()
-                            month = input_date.month
-
-                            # Cyclic encodings
-                            hour_sin, hour_cos = cyclic_encode(hour, 24)
-                            dayofweek_sin, dayofweek_cos = cyclic_encode(dayofweek, 7)
-                            month_sin, month_cos = cyclic_encode(month, 12)
-                            week_sin, week_cos = cyclic_encode(week_number, 52)
-
-                            # One-hot encoding for node_id
-                            node_cols = [f"node_{i}" for i in range(6, 13)]
-                            node_encoding = {col: False for col in node_cols}
-                            if f"node_{node_id}" in node_encoding:
-                                node_encoding[f"node_{node_id}"] = True
-
-                            # Create final DataFrame row
-                            input_dict = {
-                                "gas_resistance": gas_resistance,
-                                "week_number": week_number,
-                                "hour_sin": hour_sin,
-                                "hour_cos": hour_cos,
-                                "dayofweek_sin": dayofweek_sin,
-                                "dayofweek_cos": dayofweek_cos,
-                                "month_sin": month_sin,
-                                "month_cos": month_cos,
-                                "week_number_sin": week_sin,
-                                "week_number_cos": week_cos,
-                                **node_encoding
-                            }
-
-                            input_df = pd.DataFrame([input_dict])
-
-                            # ⚠️ Ensure feature columns match training order (optional but safer)
-                            expected_columns = [
-                                'gas_resistance', 'week_number', 'hour_sin', 'hour_cos',
-                                'dayofweek_sin', 'dayofweek_cos', 'month_sin', 'month_cos',
-                                'week_number_sin', 'week_number_cos',
-                                'node_6', 'node_7', 'node_8', 'node_9', 'node_10', 'node_11', 'node_12'
-                            ]
-                            input_df = input_df[expected_columns]
-
-                            # Scale input
-                            scaled_input = scaler.transform(input_df)
-
-                            # Predict
-                            predicted_co2 = model.predict(scaled_input)[0][0]
-
-                            st.success(f"🌿 Predicted CO₂ Level: **{predicted_co2:.2f} ppm**")
-                        
-                        except Exception as e:
-                            st.error(f"❌ Prediction failed: {e}")
-
-
+            
             except Exception as e:
                 st.error(f"Failed to load Model A: {e}")
+            
+            
+            try:
+                prediction_type = st.selectbox(
+                    "Select How You Would Like To Test the Model",
+                    ["-- Select Option --", "Entering Details for a Single Row", "Uploading a CSV file", "Selecting a Day from the Database"]
+                )
+
+                if prediction_type == "Entering Details for a Single Row":            
+                                
+                    st.subheader("📝 Provide Input for Prediction")
+
+
+
+                    # Input fields
+                    node_id = st.selectbox("Select Node ID", options=[6,7,8,9,10,11,12], index=0)
+                    st.subheader("📅 Enter Timestamp and Node Info")
+
+                    # Ask for date and time separately
+                    input_date = st.date_input("Select Date", value=date.today())
+                    hour_text = st.text_input("Enter Hour (0–23)")
+                    try:
+                        hour = int(hour_text)
+                        if not 0 <= hour <= 23:
+                            st.error("Hour must be between 0 and 23.")
+                            hour = None
+                    except ValueError:
+                        st.error("Please enter a valid number.")
+                        hour = None
+                
+                    gas_resistance_text = st.text_input("Enter gas resistance.")
+                    try:
+                        gas_resistance = float(gas_resistance_text)
+                    except ValueError:
+                        st.error("Please enter a valid number.")
+                        hour = None
+
+
+                    if st.button("📈 Predict CO₂ Level"):
+                        if gas_resistance is None or input_date is None or node_id is None or hour is None:
+                            st.warning("Please enter all fields.")
+                        else:
+                            try:
+                                # Extract time features
+                                week_number = input_date.isocalendar().week
+                                hour = hour
+                                dayofweek = input_date.weekday()
+                                month = input_date.month
+
+                                # Cyclic encodings
+                                hour_sin, hour_cos = cyclic_encode(hour, 24)
+                                dayofweek_sin, dayofweek_cos = cyclic_encode(dayofweek, 7)
+                                month_sin, month_cos = cyclic_encode(month, 12)
+                                week_sin, week_cos = cyclic_encode(week_number, 52)
+
+                                # One-hot encoding for node_id
+                                node_cols = [f"node_{i}" for i in range(6, 13)]
+                                node_encoding = {col: False for col in node_cols}
+                                if f"node_{node_id}" in node_encoding:
+                                    node_encoding[f"node_{node_id}"] = True
+
+                                # Create final DataFrame row
+                                input_dict = {
+                                    "gas_resistance": gas_resistance,
+                                    "week_number": week_number,
+                                    "hour_sin": hour_sin,
+                                    "hour_cos": hour_cos,
+                                    "dayofweek_sin": dayofweek_sin,
+                                    "dayofweek_cos": dayofweek_cos,
+                                    "month_sin": month_sin,
+                                    "month_cos": month_cos,
+                                    "week_number_sin": week_sin,
+                                    "week_number_cos": week_cos,
+                                    **node_encoding
+                                }
+
+                                input_df = pd.DataFrame([input_dict])
+
+                                # ⚠️ Ensure feature columns match training order (optional but safer)
+                                expected_columns = [
+                                    'gas_resistance', 'week_number', 'hour_sin', 'hour_cos',
+                                    'dayofweek_sin', 'dayofweek_cos', 'month_sin', 'month_cos',
+                                    'week_number_sin', 'week_number_cos',
+                                    'node_6', 'node_7', 'node_8', 'node_9', 'node_10', 'node_11', 'node_12'
+                                ]
+                                input_df = input_df[expected_columns]
+
+                                # Scale input
+                                scaled_input = scaler.transform(input_df)
+
+                                # Predict
+                                predicted_co2 = model.predict(scaled_input)[0][0]
+
+                                st.success(f"🌿 Predicted CO₂ Level: **{predicted_co2:.2f} ppm**")
+                        
+                            except Exception as e:
+                                st.error(f"❌ Sinlge Row Prediction failed: {e}")
+                
+                elif prediction_type == "Uploading a CSV file":
+                    st.subheader("📁 Upload CSV for Batch Prediction")
+                    uploaded_file = st.file_uploader("Upload a CSV file with a 'timestamp', 'gas_resistance', and 'node_id' column", type=["csv"])
+    
+                    if uploaded_file:
+                        try:
+                            df = pd.read_csv(uploaded_file)
+
+                            # Validate required columns
+                            required_cols = {'timestamp', 'gas_resistance', 'node_id'}
+                            if not required_cols.issubset(df.columns):
+                                st.error(f"CSV must contain columns: {required_cols}")
+                            else:
+                                # Convert timestamp column to datetime
+                                df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+                                df.dropna(subset=["timestamp", "gas_resistance", "node_id"], inplace=True)
+
+                                # Extract time features
+                                df["hour"] = df["timestamp"].dt.hour
+                                df["dayofweek"] = df["timestamp"].dt.weekday
+                                df["month"] = df["timestamp"].dt.month
+                                df["week_number"] = df["timestamp"].dt.isocalendar().week
+
+                                # Cyclic encodings
+                                df["hour_sin"], df["hour_cos"] = cyclic_encode(df["hour"], 24)
+                                df["dayofweek_sin"], df["dayofweek_cos"] = cyclic_encode(df["dayofweek"], 7)
+                                df["month_sin"], df["month_cos"] = cyclic_encode(df["month"], 12)
+                                df["week_number_sin"], df["week_number_cos"] = cyclic_encode(df["week_number"], 52)
+
+                                # One-hot encoding for node_id
+                                node_cols = [f"node_{i}" for i in range(6, 13)]
+                                for col in node_cols:
+                                    df[col] = (df["node_id"] == int(col.split("_")[1])).astype(bool)
+
+                                # Final feature list
+                                expected_columns = [
+                                    'gas_resistance', 'week_number',
+                                    'hour_sin', 'hour_cos',
+                                    'dayofweek_sin', 'dayofweek_cos',
+                                    'month_sin', 'month_cos',
+                                    'week_number_sin', 'week_number_cos',
+                                    *node_cols
+                                ]
+
+                                # Scale and predict
+                                X = df[expected_columns]
+                                X_scaled = scaler.transform(X)
+                                predictions = model.predict(X_scaled).flatten()
+                                df["predicted_co2"] = predictions
+
+                                st.success("✅ Predictions completed!")
+                                st.dataframe(df.head())
+
+                                st.download_button(
+                                    label="📥 Download CSV with Predictions",
+                                    data=df.to_csv(index=False),
+                                    file_name="predicted_co2.csv",
+                                    mime="text/csv"
+                                )
+                                
+                        except Exception as e:
+                            st.error(f"❌ Failed to process file: {e}")
+
+                elif prediction_type == "Selecting a Day from the Database":
+                    st.subheader("📊 Compare Predicted vs Actual CO₂")
+    
+                    # User selects
+                    
+                    if not os.path.exists(db_path):
+                        st.error("Database file not found. Please check your .env configuration.")
+                        return
+        
+                    try:
+                        conn = sqlite3.connect(db_path)
+        
+                        # Get available date range
+                        min_date, max_date, default_start, default_end = get_date_range_for_table(conn)
+
+                        selected_date = st.date_input(
+                            "📅 Select Date",
+                            value=default_start,
+                            min_value=min_date,
+                            max_value=max_date,
+                            key="db_start_date"
+                        )
+                        selected_date = pd.to_datetime(selected_date)
+                        start_dt = selected_date.strftime("%Y-%m-%d") + " 00:00:00"
+                        end_dt = selected_date.strftime("%Y-%m-%d") + " 23:59:59"
+                        selected_node = st.selectbox("Select Node ID", options=range(6, 13))
+        
+
+
+                    
+                        query = f"""
+                            SELECT m.timestamp, m.node_id, b.gas_resistance, s.co2
+                            FROM measurements m
+                            JOIN sensor_bme680 b ON m.id = b.measurement_id
+                            JOIN sensor_scd30 s ON m.id = s.measurement_id
+                            WHERE m.timestamp >= '{start_dt}'
+                            AND m.timestamp <= '{end_dt}'
+                            AND m.node_id = {selected_node}
+                            ORDER BY m.timestamp
+                            """
+                        df_day = pd.read_sql_query(query,conn)
+                        st.write(df_day.head())
+
+                        if df_day.empty:
+                                st.warning("No data found for the selected date and node.")
+                                return
+                        cols_to_scale = ['co2']
+                        cols_to_scale_present = [col for col in cols_to_scale if col in df_day.columns]
+                        df_day[cols_to_scale_present] = df_day[cols_to_scale_present].apply(pd.to_numeric, errors='coerce')
+                        df_day[cols_to_scale_present] = df_day[cols_to_scale_present] * 1e-2
+
+                        # Feature engineering
+                        df_day["timestamp"] = pd.to_datetime(df_day["timestamp"])
+                        df_day["hour"] = df_day["timestamp"].dt.hour
+                        df_day["dayofweek"] = df_day["timestamp"].dt.weekday
+                        df_day["month"] = df_day["timestamp"].dt.month
+                        df_day["week_number"] = df_day["timestamp"].dt.isocalendar().week
+
+                        # Cyclic encodings
+                        df_day["hour_sin"], df_day["hour_cos"] = cyclic_encode(df_day["hour"], 24)
+                        df_day["dayofweek_sin"], df_day["dayofweek_cos"] = cyclic_encode(df_day["dayofweek"], 7)
+                        df_day["month_sin"], df_day["month_cos"] = cyclic_encode(df_day["month"], 12)
+                        df_day["week_number_sin"], df_day["week_number_cos"] = cyclic_encode(df_day["week_number"], 52)
+
+                        # One-hot encode node
+                        for i in range(6, 13):
+                            df_day[f"node_{i}"] = (df_day["node_id"] == i).astype(bool)
+
+                        # Prepare feature matrix
+                        expected_columns = [
+                            'gas_resistance', 'week_number',
+                            'hour_sin', 'hour_cos',
+                            'dayofweek_sin', 'dayofweek_cos',
+                            'month_sin', 'month_cos',
+                            'week_number_sin', 'week_number_cos',
+                            'node_6', 'node_7', 'node_8', 'node_9', 'node_10', 'node_11', 'node_12'
+                        ]
+                        X = df_day[expected_columns]
+                        X_scaled = scaler.transform(X)
+
+                        # Predict
+                        df_day["predicted_co2"] = model.predict(X_scaled).flatten()
+
+                        # Plot
+                        fig, ax = plt.subplots(figsize=(10, 5))
+                        ax.plot(df_day["timestamp"], df_day["co2"], label="Actual CO₂", marker='o', linestyle='-')
+                        ax.plot(df_day["timestamp"], df_day["predicted_co2"], label="Predicted CO₂", marker='x', linestyle='--')
+                        ax.set_title(f"CO₂: Prediction vs Actual | Node {selected_node} | {selected_date.date()}")
+                        ax.set_xlabel("Time")
+                        ax.set_ylabel("CO₂ (ppm)")
+                        ax.legend()
+                        ax.grid(True)
+                        st.pyplot(fig)
+
+                    except Exception as e:
+                        st.error(f"❌ Failed to generate plot: {e}")
+                    finally:
+                        if 'conn' in locals():
+                            conn.close()
+
+            except Exception as e:
+                st.error(f"❌ Testing failed: {e}")
 
         elif model_type == "Model B (All BME680 Features + Time)":
             st.info("🔄 Loading Model B...")
@@ -419,121 +596,296 @@ def show():
                     scaler = joblib.load('pretrained/all_data_all_features_scaler.pkl')
                 st.success("Model B loaded successfully!")
             
-                st.subheader("📝 Provide Input for Prediction")
-
-                # Input fields
-                node_id = st.selectbox("Select Node ID", options=[6,7,8,9,10,11,12], index=0)
-                st.subheader("📅 Enter Timestamp and Node Info")
-
-                # Ask for date and time separately
-                input_date = st.date_input("Select Date", value=date.today())
-                hour_text = st.text_input("Enter Hour (0–23)")
-                try:
-                    hour = int(hour_text)
-                    if not 0 <= hour <= 23:
-                        st.error("Hour must be between 0 and 23.")
-                        hour = None
-                except ValueError:
-                    st.error("Please enter a valid number.")
-                    hour = None
-                
-                gas_resistance_text = st.text_input("Enter gas resistance.")
-                try:
-                    gas_resistance = float(gas_resistance_text)
-                except ValueError:
-                    st.error("Please enter a valid number.")
-                    hour = None
-
-
-                temperature_text = st.text_input("Enter temperature.")
-                try:
-                    temperature_bme = float(temperature_text)
-                except ValueError:
-                    st.error("Please enter a valid number.")
-                    hour = None
-
-
-                humidity_text = st.text_input("Enter humidity.")
-                try:
-                    humidity_bme = float(humidity_text)
-                except ValueError:
-                    st.error("Please enter a valid number.")
-                    hour = None
-
-
-                pressure_text = st.text_input("Enter pressure.")
-                try:
-                    pressure = float(pressure_text)
-                except ValueError:
-                    st.error("Please enter a valid number.")
-                    hour = None
-
-
-
-                if st.button("📈 Predict CO₂ Level"):
-                    if temperature_bme is None or humidity_bme is None or pressure is None or gas_resistance is None or input_date is None or node_id is None or hour is None:
-                        st.warning("Please enter all fields.")
-                    else:
-                        try:
-                            # Extract time features
-                            week_number = input_date.isocalendar().week
-                            hour = hour
-                            dayofweek = input_date.weekday()
-                            month = input_date.month
-
-                            # Cyclic encodings
-                            hour_sin, hour_cos = cyclic_encode(hour, 24)
-                            dayofweek_sin, dayofweek_cos = cyclic_encode(dayofweek, 7)
-                            month_sin, month_cos = cyclic_encode(month, 12)
-                            week_sin, week_cos = cyclic_encode(week_number, 52)
-
-                            # One-hot encoding for node_id
-                            node_cols = [f"node_{i}" for i in range(6, 13)]
-                            node_encoding = {col: False for col in node_cols}
-                            if f"node_{node_id}" in node_encoding:
-                                node_encoding[f"node_{node_id}"] = True
-
-                            # Create final DataFrame row
-                            input_dict = {
-                                "temperature_bme": temperature_bme,
-                                "humidity_bme": humidity_bme,
-                                "pressure": pressure,
-                                "gas_resistance": gas_resistance,
-                                "week_number": week_number,
-                                "hour_sin": hour_sin,
-                                "hour_cos": hour_cos,
-                                "dayofweek_sin": dayofweek_sin,
-                                "dayofweek_cos": dayofweek_cos,
-                                "month_sin": month_sin,
-                                "month_cos": month_cos,
-                                "week_number_sin": week_sin,
-                                "week_number_cos": week_cos,
-                                **node_encoding
-                            }
-
-                            input_df = pd.DataFrame([input_dict])
-
-                            # ⚠️ Ensure feature columns match training order (optional but safer)
-                            expected_columns = [
-                                'temperature_bme', 'humidity_bme', 'pressure', 'gas_resistance', 'week_number', 'hour_sin', 'hour_cos',
-                                'dayofweek_sin', 'dayofweek_cos', 'month_sin', 'month_cos',
-                                'week_number_sin', 'week_number_cos',
-                                'node_6', 'node_7', 'node_8', 'node_9', 'node_10', 'node_11', 'node_12'
-                            ]
-                            input_df = input_df[expected_columns]
-
-                            # Scale input
-                            scaled_input = scaler.transform(input_df)
-
-                            # Predict
-                            predicted_co2 = model.predict(scaled_input)[0][0]
-
-                            st.success(f"🌿 Predicted CO₂ Level: **{predicted_co2:.2f} ppm**")
-                        
-                        except Exception as e:
-                            st.error(f"❌ Prediction failed: {e}")
             except Exception as e:
                 st.error(f"Failed to load Model B: {e}")
+
+            try:
+                prediction_type = st.selectbox(
+                    "Select How You Would Like To Test the Model",
+                    ["-- Select Option --", "Entering Details for a Single Row", "Uploading a CSV file", "Selecting a Day from the Database"]
+                )
+
+                if prediction_type == "Entering Details for a Single Row":
+
+                    st.subheader("📝 Provide Input for Prediction")
+
+                    # Input fields
+                    node_id = st.selectbox("Select Node ID", options=[6,7,8,9,10,11,12], index=0)
+                    st.subheader("📅 Enter Timestamp and Node Info")
+
+                    # Ask for date and time separately
+                    input_date = st.date_input("Select Date", value=date.today())
+                    hour_text = st.text_input("Enter Hour (0–23)")
+                    try:
+                        hour = int(hour_text)
+                        if not 0 <= hour <= 23:
+                            st.error("Hour must be between 0 and 23.")
+                            hour = None
+                    except ValueError:
+                        st.error("Please enter a valid number.")
+                        hour = None
+                
+                    gas_resistance_text = st.text_input("Enter gas resistance.")
+                    try:
+                        gas_resistance = float(gas_resistance_text)
+                    except ValueError:
+                        st.error("Please enter a valid number.")
+                        hour = None
+
+
+                    temperature_text = st.text_input("Enter temperature.")
+                    try:
+                        temperature_bme = float(temperature_text)
+                    except ValueError:
+                        st.error("Please enter a valid number.")
+                        hour = None
+
+
+                    humidity_text = st.text_input("Enter humidity.")
+                    try:
+                        humidity_bme = float(humidity_text)
+                    except ValueError:
+                        st.error("Please enter a valid number.")
+                        hour = None
+
+
+                    pressure_text = st.text_input("Enter pressure.")
+                    try:
+                        pressure = float(pressure_text)
+                    except ValueError:
+                        st.error("Please enter a valid number.")
+                        hour = None
+
+
+
+                    if st.button("📈 Predict CO₂ Level"):
+                        if temperature_bme is None or humidity_bme is None or pressure is None or gas_resistance is None or input_date is None or node_id is None or hour is None:
+                            st.warning("Please enter all fields.")
+                        else:
+                            try:
+                                # Extract time features
+                                week_number = input_date.isocalendar().week
+                                hour = hour
+                                dayofweek = input_date.weekday()
+                                month = input_date.month
+
+                                # Cyclic encodings
+                                hour_sin, hour_cos = cyclic_encode(hour, 24)
+                                dayofweek_sin, dayofweek_cos = cyclic_encode(dayofweek, 7)
+                                month_sin, month_cos = cyclic_encode(month, 12)
+                                week_sin, week_cos = cyclic_encode(week_number, 52)
+
+                                # One-hot encoding for node_id
+                                node_cols = [f"node_{i}" for i in range(6, 13)]
+                                node_encoding = {col: False for col in node_cols}
+                                if f"node_{node_id}" in node_encoding:
+                                    node_encoding[f"node_{node_id}"] = True
+
+                                # Create final DataFrame row
+                                input_dict = {
+                                    "temperature_bme": temperature_bme,
+                                    "humidity_bme": humidity_bme,
+                                    "pressure": pressure,
+                                    "gas_resistance": gas_resistance,
+                                    "week_number": week_number,
+                                    "hour_sin": hour_sin,
+                                    "hour_cos": hour_cos,
+                                    "dayofweek_sin": dayofweek_sin,
+                                    "dayofweek_cos": dayofweek_cos,
+                                    "month_sin": month_sin,
+                                    "month_cos": month_cos,
+                                    "week_number_sin": week_sin,
+                                    "week_number_cos": week_cos,
+                                    **node_encoding
+                                }
+
+                                input_df = pd.DataFrame([input_dict])
+
+                                # ⚠️ Ensure feature columns match training order (optional but safer)
+                                expected_columns = [
+                                    'temperature_bme', 'humidity_bme', 'pressure', 'gas_resistance', 'week_number', 'hour_sin', 'hour_cos',
+                                    'dayofweek_sin', 'dayofweek_cos', 'month_sin', 'month_cos',
+                                    'week_number_sin', 'week_number_cos',
+                                    'node_6', 'node_7', 'node_8', 'node_9', 'node_10', 'node_11', 'node_12'
+                                ]
+                                input_df = input_df[expected_columns]
+
+                                # Scale input
+                                scaled_input = scaler.transform(input_df)
+
+                                # Predict
+                                predicted_co2 = model.predict(scaled_input)[0][0]
+
+                                st.success(f"🌿 Predicted CO₂ Level: **{predicted_co2:.2f} ppm**")
+                        
+                            except Exception as e:
+                                st.error(f"❌ Single Row Prediction failed: {e}")
+
+                elif  prediction_type == "Uploading a CSV file":
+                    st.subheader("📁 Upload CSV for Batch Prediction")
+                    uploaded_file = st.file_uploader("Upload a CSV file with a 'timestamp', 'temperature_bme', 'humidity_bme', 'pressure', 'gas_resistance' and 'node_id' column", type=["csv"])
+    
+                    if uploaded_file:
+                        try:
+                            df = pd.read_csv(uploaded_file)
+
+                            # Validate required columns
+                            required_cols = {'timestamp', 'temperature_bme', 'humidity_bme', 'pressure', 'gas_resistance', 'node_id'}
+                            if not required_cols.issubset(df.columns):
+                                st.error(f"CSV must contain columns: {required_cols}")
+                            else:
+                                # Convert timestamp column to datetime
+                                df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+                                df.dropna(subset=["timestamp", "gas_resistance", "temperature_bme", "humidity_bme", "pressure", "node_id"], inplace=True)
+
+                                # Extract time features
+                                df["hour"] = df["timestamp"].dt.hour
+                                df["dayofweek"] = df["timestamp"].dt.weekday
+                                df["month"] = df["timestamp"].dt.month
+                                df["week_number"] = df["timestamp"].dt.isocalendar().week
+
+                                # Cyclic encodings
+                                df["hour_sin"], df["hour_cos"] = cyclic_encode(df["hour"], 24)
+                                df["dayofweek_sin"], df["dayofweek_cos"] = cyclic_encode(df["dayofweek"], 7)
+                                df["month_sin"], df["month_cos"] = cyclic_encode(df["month"], 12)
+                                df["week_number_sin"], df["week_number_cos"] = cyclic_encode(df["week_number"], 52)
+
+                                # One-hot encoding for node_id
+                                node_cols = [f"node_{i}" for i in range(6, 13)]
+                                for col in node_cols:
+                                    df[col] = (df["node_id"] == int(col.split("_")[1])).astype(bool)
+
+                                # Final feature list
+                                expected_columns = [
+                                    'temperature_bme', 'humidity_bme', 'pressure', 'gas_resistance', 'week_number',
+                                    'hour_sin', 'hour_cos',
+                                    'dayofweek_sin', 'dayofweek_cos',
+                                    'month_sin', 'month_cos',
+                                    'week_number_sin', 'week_number_cos',
+                                    *node_cols
+                                ]
+
+                                # Scale and predict
+                                X = df[expected_columns]
+                                X_scaled = scaler.transform(X)
+                                predictions = model.predict(X_scaled).flatten()
+                                df["predicted_co2"] = predictions
+
+                                st.success("✅ Predictions completed!")
+                                st.dataframe(df.head())
+
+                                st.download_button(
+                                    label="📥 Download CSV with Predictions",
+                                    data=df.to_csv(index=False),
+                                    file_name="predicted_co2.csv",
+                                    mime="text/csv"
+                                )
+                                
+                        except Exception as e:
+                            st.error(f"❌ Failed to process file: {e}")
+
+                elif prediction_type == "Selecting a Day from the Database":
+                    st.subheader("📊 Compare Predicted vs Actual CO₂")
+    
+                    # User selects
+                    
+                    if not os.path.exists(db_path):
+                        st.error("Database file not found. Please check your .env configuration.")
+                        return
+        
+                    try:
+                        conn = sqlite3.connect(db_path)
+        
+                        # Get available date range
+                        min_date, max_date, default_start, default_end = get_date_range_for_table(conn)
+
+                        selected_date = st.date_input(
+                            "📅 Select Date",
+                            value=default_start,
+                            min_value=min_date,
+                            max_value=max_date,
+                            key="db_start_date"
+                        )
+                        selected_date = pd.to_datetime(selected_date)
+                        start_dt = selected_date.strftime("%Y-%m-%d") + " 00:00:00"
+                        end_dt = selected_date.strftime("%Y-%m-%d") + " 23:59:59"
+                        selected_node = st.selectbox("Select Node ID", options=range(6, 13))
+        
+
+
+                    
+                        query = f"""
+                            SELECT m.timestamp, m.node_id, b.temperature as temperature_bme, b.humidity as humidity_bme, b.pressure, b.gas_resistance, s.co2
+                            FROM measurements m
+                            JOIN sensor_bme680 b ON m.id = b.measurement_id
+                            JOIN sensor_scd30 s ON m.id = s.measurement_id
+                            WHERE m.timestamp >= '{start_dt}'
+                            AND m.timestamp <= '{end_dt}'
+                            AND m.node_id = {selected_node}
+                            ORDER BY m.timestamp
+                            """
+                        df_day = pd.read_sql_query(query,conn)
+                        st.write(df_day.head())
+
+                        if df_day.empty:
+                                st.warning("No data found for the selected date and node.")
+                                return
+                        cols_to_scale = ['temperature_bme', 'humidity_bme', 'pressure', 'co2']
+                        cols_to_scale_present = [col for col in cols_to_scale if col in df_day.columns]
+                        df_day[cols_to_scale_present] = df_day[cols_to_scale_present].apply(pd.to_numeric, errors='coerce')
+                        df_day[cols_to_scale_present] = df_day[cols_to_scale_present] * 1e-2
+
+                        # Feature engineering
+                        df_day["timestamp"] = pd.to_datetime(df_day["timestamp"])
+                        df_day["hour"] = df_day["timestamp"].dt.hour
+                        df_day["dayofweek"] = df_day["timestamp"].dt.weekday
+                        df_day["month"] = df_day["timestamp"].dt.month
+                        df_day["week_number"] = df_day["timestamp"].dt.isocalendar().week
+
+                        # Cyclic encodings
+                        df_day["hour_sin"], df_day["hour_cos"] = cyclic_encode(df_day["hour"], 24)
+                        df_day["dayofweek_sin"], df_day["dayofweek_cos"] = cyclic_encode(df_day["dayofweek"], 7)
+                        df_day["month_sin"], df_day["month_cos"] = cyclic_encode(df_day["month"], 12)
+                        df_day["week_number_sin"], df_day["week_number_cos"] = cyclic_encode(df_day["week_number"], 52)
+
+                        # One-hot encode node
+                        for i in range(6, 13):
+                            df_day[f"node_{i}"] = (df_day["node_id"] == i).astype(bool)
+
+                        # Prepare feature matrix
+                        expected_columns = [
+                            'temperature_bme', 'humidity_bme', 'pressure', 'gas_resistance', 'week_number',
+                            'hour_sin', 'hour_cos',
+                            'dayofweek_sin', 'dayofweek_cos',
+                            'month_sin', 'month_cos',
+                            'week_number_sin', 'week_number_cos',
+                            'node_6', 'node_7', 'node_8', 'node_9', 'node_10', 'node_11', 'node_12'
+                        ]
+                        X = df_day[expected_columns]
+                        X_scaled = scaler.transform(X)
+
+                        # Predict
+                        df_day["predicted_co2"] = model.predict(X_scaled).flatten()
+
+                        # Plot
+                        fig, ax = plt.subplots(figsize=(10, 5))
+                        ax.plot(df_day["timestamp"], df_day["co2"], label="Actual CO₂", marker='o', linestyle='-')
+                        ax.plot(df_day["timestamp"], df_day["predicted_co2"], label="Predicted CO₂", marker='x', linestyle='--')
+                        ax.set_title(f"CO₂: Prediction vs Actual | Node {selected_node} | {selected_date.date()}")
+                        ax.set_xlabel("Time")
+                        ax.set_ylabel("CO₂ (ppm)")
+                        ax.legend()
+                        ax.grid(True)
+                        st.pyplot(fig)
+
+                    except Exception as e:
+                        st.error(f"❌ Failed to generate plot: {e}")
+                    finally:
+                        if 'conn' in locals():
+                            conn.close()
+
+            except Exception as e:
+                st.error(f"❌ Testing failed: {e}")
                 
 
         elif model_type == "-- Select Model --":
@@ -1048,106 +1400,269 @@ def show():
             st.info("🔄 Loading Model A...")
             try:
                 with st.spinner("Loading Model A files..."):
-                    #st.write("Current working directory:", os.getcwd())
-
                     model = load_model('models/A/model.keras')  # Keras model
                     scaler = joblib.load('models/A/scaler.pkl')  # Feature scaler
                 st.success("Model A loaded successfully!")
-                st.subheader("📝 Provide Input for Prediction")
+            
+            except Exception as e:
+                st.error(f"Failed to load Model A: {e}")
 
+            try:
+                prediction_type = st.selectbox(
+                    "Select How You Would Like To Test the Model",
+                    ["-- Select Option --", "Entering Details for a Single Row", "Uploading a CSV file", "Selecting a Day from the Database"]
+                )
                 # Input fields
                 with open("resources/A/used_node_ids.txt", "r") as f:
                     options = [line.strip() for line in f if line.strip()]
 
-                options = sorted(options)
+                # Read the column order from the file
+                with open("resources/A/dataset_columns.txt", "r") as f:
+                    expected_columns = [line.strip() for line in f if line.strip()]
 
-                node_id = st.selectbox("Select Node ID", options=options, index=0)
-                
+            
 
-                # Ask for date and time separately
-                input_date = st.date_input("Select Date", value=date.today())
-                hour_text = st.text_input("Enter Hour (0–23)")
-                try:
-                    hour = int(hour_text)
-                    if not 0 <= hour <= 23:
-                        st.error("Hour must be between 0 and 23.")
+                if prediction_type == "Entering Details for a Single Row": 
+            
+                    st.subheader("📝 Provide Input for Prediction")
+
+                    options = sorted(options)
+
+                    node_id = st.selectbox("Select Node ID", options=options, index=0)
+                    st.subheader("📅 Enter Timestamp and Node Info")
+
+                    # Ask for date and time separately
+                    input_date = st.date_input("Select Date", value=date.today())
+                    hour_text = st.text_input("Enter Hour (0–23)")
+                    try:
+                        hour = int(hour_text)
+                        if not 0 <= hour <= 23:
+                            st.error("Hour must be between 0 and 23.")
+                            hour = None
+                    except ValueError:
+                        st.error("Please enter a valid number.")
                         hour = None
-                except ValueError:
-                    st.error("Please enter a valid number.")
-                    hour = None
                 
-                gas_resistance_text = st.text_input("Enter gas resistance.")
-                try:
-                    gas_resistance = float(gas_resistance_text)
-                except ValueError:
-                    st.error("Please enter a valid number.")
-                    gas_resistance = None
+                    gas_resistance_text = st.text_input("Enter gas resistance.")
+                    try:
+                        gas_resistance = float(gas_resistance_text)
+                    except ValueError:
+                        st.error("Please enter a valid number.")
+                        gas_resistance = None
 
 
-                if st.button("📈 Predict CO₂ Level"):
-                    if gas_resistance is None or input_date is None or node_id is None or hour is None:
-                        st.warning("Please enter all fields.")
-                    else:
-                        try:
-                            # Extract time features
-                            week_number = input_date.isocalendar().week
-                            hour = hour
-                            dayofweek = input_date.weekday()
-                            month = input_date.month
+                    if st.button("📈 Predict CO₂ Level"):
+                        if gas_resistance is None or input_date is None or node_id is None or hour is None:
+                            st.warning("Please enter all fields.")
+                        else:
+                            try:
+                                # Extract time features
+                                week_number = input_date.isocalendar().week
+                                hour = hour
+                                dayofweek = input_date.weekday()
+                                month = input_date.month
 
-                            # Cyclic encodings
-                            hour_sin, hour_cos = cyclic_encode(hour, 24)
-                            dayofweek_sin, dayofweek_cos = cyclic_encode(dayofweek, 7)
-                            month_sin, month_cos = cyclic_encode(month, 12)
-                            week_sin, week_cos = cyclic_encode(week_number, 52)
+                                # Cyclic encodings
+                                hour_sin, hour_cos = cyclic_encode(hour, 24)
+                                dayofweek_sin, dayofweek_cos = cyclic_encode(dayofweek, 7)
+                                month_sin, month_cos = cyclic_encode(month, 12)
+                                week_sin, week_cos = cyclic_encode(week_number, 52)
 
-                            # One-hot encoding for node_id
-                            node_cols = [f"node_{i}" for i in options]
-                            node_encoding = {col: False for col in node_cols}
-                            if f"node_{node_id}" in node_encoding:
-                                node_encoding[f"node_{node_id}"] = True
+                                # One-hot encoding for node_id
+                                node_cols = [f"node_{i}" for i in options]
+                                node_encoding = {col: False for col in node_cols}
+                                if f"node_{node_id}" in node_encoding:
+                                    node_encoding[f"node_{node_id}"] = True
 
-                            # Create final DataFrame row
-                            input_dict = {
-                                "gas_resistance": gas_resistance,
-                                "week_number": week_number,
-                                "hour_sin": hour_sin,
-                                "hour_cos": hour_cos,
-                                "dayofweek_sin": dayofweek_sin,
-                                "dayofweek_cos": dayofweek_cos,
-                                "month_sin": month_sin,
-                                "month_cos": month_cos,
-                                "week_number_sin": week_sin,
-                                "week_number_cos": week_cos,
-                                **node_encoding
-                            }
+                                # Create final DataFrame row
+                                input_dict = {
+                                    "gas_resistance": gas_resistance,
+                                    "week_number": week_number,
+                                    "hour_sin": hour_sin,
+                                    "hour_cos": hour_cos,
+                                    "dayofweek_sin": dayofweek_sin,
+                                    "dayofweek_cos": dayofweek_cos,
+                                    "month_sin": month_sin,
+                                    "month_cos": month_cos,
+                                    "week_number_sin": week_sin,
+                                    "week_number_cos": week_cos,
+                                    **node_encoding
+                                }
 
-                            input_df = pd.DataFrame([input_dict])
+                                input_df = pd.DataFrame([input_dict])
 
-                            # Read the column order from the file
-                            with open("resources/A/dataset_columns.txt", "r") as f:
-                                expected_columns = [line.strip() for line in f if line.strip()]
-                            
-                            expected_columns = [col for col in expected_columns if col != 'co2']
+                                                        
+                                expected_columns = [col for col in expected_columns if col != 'co2']
 
 
-                            input_df = input_df[expected_columns]
+                                input_df = input_df[expected_columns]
 
                             
-                            # Scale input
-                            scaled_input = scaler.transform(input_df)
+                                # Scale input
+                                scaled_input = scaler.transform(input_df)
 
-                            # Predict
-                            predicted_co2 = model.predict(scaled_input)[0][0]
+                                # Predict
+                                predicted_co2 = model.predict(scaled_input)[0][0]
 
-                            st.success(f"🌿 Predicted CO₂ Level: **{predicted_co2:.2f} ppm**")
+                                st.success(f"🌿 Predicted CO₂ Level: **{predicted_co2:.2f} ppm**")
                         
+                            except Exception as e:
+                                st.error(f"❌ Single Row Prediction failed: {e}")
+
+                elif prediction_type == "Uploading a CSV file":
+                    st.subheader("📁 Upload CSV for Batch Prediction")
+                    uploaded_file = st.file_uploader("Upload a CSV file with a 'timestamp', 'gas_resistance', and 'node_id' column", type=["csv"])
+    
+                    if uploaded_file:
+                        try:
+                            df = pd.read_csv(uploaded_file)
+
+                            # Validate required columns
+                            required_cols = {'timestamp', 'gas_resistance', 'node_id'}
+                            if not required_cols.issubset(df.columns):
+                                st.error(f"CSV must contain columns: {required_cols}")
+                            else:
+                                # Convert timestamp column to datetime
+                                df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+                                df.dropna(subset=["timestamp", "gas_resistance", "node_id"], inplace=True)
+
+                                # Extract time features
+                                df["hour"] = df["timestamp"].dt.hour
+                                df["dayofweek"] = df["timestamp"].dt.weekday
+                                df["month"] = df["timestamp"].dt.month
+                                df["week_number"] = df["timestamp"].dt.isocalendar().week
+
+                                # Cyclic encodings
+                                df["hour_sin"], df["hour_cos"] = cyclic_encode(df["hour"], 24)
+                                df["dayofweek_sin"], df["dayofweek_cos"] = cyclic_encode(df["dayofweek"], 7)
+                                df["month_sin"], df["month_cos"] = cyclic_encode(df["month"], 12)
+                                df["week_number_sin"], df["week_number_cos"] = cyclic_encode(df["week_number"], 52)
+
+                                # One-hot encoding for node_id
+                                node_cols = [f"node_{i}" for i in options]
+                                for col in node_cols:
+                                    df[col] = (df["node_id"] == int(col.split("_")[1])).astype(bool)
+
+                            
+                                expected_columns = [col for col in expected_columns if col != 'co2']
+
+                                # Scale and predict
+                                X = df[expected_columns]
+                                X_scaled = scaler.transform(X)
+                                predictions = model.predict(X_scaled).flatten()
+                                df["predicted_co2"] = predictions
+
+                                st.success("✅ Predictions completed!")
+                                st.dataframe(df.head())
+
+                                st.download_button(
+                                    label="📥 Download CSV with Predictions",
+                                    data=df.to_csv(index=False),
+                                    file_name="predicted_co2.csv",
+                                    mime="text/csv"
+                                )
+                                
                         except Exception as e:
-                            st.error(f"❌ Prediction failed: {e}")
+                            st.error(f"❌ Failed to process file: {e}")
+
+                elif prediction_type == "Selecting a Day from the Database":
+                    st.subheader("📊 Compare Predicted vs Actual CO₂")
+
+                    # User selects
+
+                    if not os.path.exists(db_path):
+                        st.error("Database file not found. Please check your .env configuration.")
+                        return
+        
+                    try:
+                        conn = sqlite3.connect(db_path)
+        
+                        # Get available date range
+                        min_date, max_date, default_start, default_end = get_date_range_for_table(conn)
+
+                        selected_date = st.date_input(
+                            "📅 Select Date",
+                            value=default_start,
+                            min_value=min_date,
+                            max_value=max_date,
+                            key="db_start_date"
+                        )
+                        selected_date = pd.to_datetime(selected_date)
+                        start_dt = selected_date.strftime("%Y-%m-%d") + " 00:00:00"
+                        end_dt = selected_date.strftime("%Y-%m-%d") + " 23:59:59"
+                        selected_node = st.selectbox("Select Node ID", options=range(6, 13))
+        
+
+
+                    
+                        query = f"""
+                            SELECT m.timestamp, m.node_id, b.gas_resistance, s.co2
+                            FROM measurements m
+                            JOIN sensor_bme680 b ON m.id = b.measurement_id
+                            JOIN sensor_scd30 s ON m.id = s.measurement_id
+                            WHERE m.timestamp >= '{start_dt}'
+                            AND m.timestamp <= '{end_dt}'
+                            AND m.node_id = {selected_node}
+                            ORDER BY m.timestamp
+                            """
+                        df_day = pd.read_sql_query(query,conn)
+                        st.write(df_day.head())
+
+                        if df_day.empty:
+                            st.warning("No data found for the selected date and node.")
+                            return
+            
+                        cols_to_scale = ['co2']
+                        cols_to_scale_present = [col for col in cols_to_scale if col in df_day.columns]
+                        df_day[cols_to_scale_present] = df_day[cols_to_scale_present].apply(pd.to_numeric, errors='coerce')
+                        df_day[cols_to_scale_present] = df_day[cols_to_scale_present] * 1e-2
+
+                        # Feature engineering
+                        df_day["timestamp"] = pd.to_datetime(df_day["timestamp"])
+                        df_day["hour"] = df_day["timestamp"].dt.hour
+                        df_day["dayofweek"] = df_day["timestamp"].dt.weekday
+                        df_day["month"] = df_day["timestamp"].dt.month
+                        df_day["week_number"] = df_day["timestamp"].dt.isocalendar().week
+
+                        # Cyclic encodings
+                        df_day["hour_sin"], df_day["hour_cos"] = cyclic_encode(df_day["hour"], 24)
+                        df_day["dayofweek_sin"], df_day["dayofweek_cos"] = cyclic_encode(df_day["dayofweek"], 7)
+                        df_day["month_sin"], df_day["month_cos"] = cyclic_encode(df_day["month"], 12)
+                        df_day["week_number_sin"], df_day["week_number_cos"] = cyclic_encode(df_day["week_number"], 52)
+
+                        # One-hot encode node
+                        for i in options:
+                            df_day[f"node_{i}"] = (df_day["node_id"] == i).astype(bool)
+
+                        # Prepare feature matrix
+                        expected_columns = [col for col in expected_columns if col != 'co2']
+
+                        X = df_day[expected_columns]
+                        X_scaled = scaler.transform(X)
+
+                        # Predict
+                        df_day["predicted_co2"] = model.predict(X_scaled).flatten()
+
+                        # Plot
+                        fig, ax = plt.subplots(figsize=(10, 5))
+                        ax.plot(df_day["timestamp"], df_day["co2"], label="Actual CO₂", marker='o', linestyle='-')
+                        ax.plot(df_day["timestamp"], df_day["predicted_co2"], label="Predicted CO₂", marker='x', linestyle='--')
+                        ax.set_title(f"CO₂: Prediction vs Actual | Node {selected_node} | {selected_date.date()}")
+                        ax.set_xlabel("Time")
+                        ax.set_ylabel("CO₂ (ppm)")
+                        ax.legend()
+                        ax.grid(True)
+                        st.pyplot(fig)
+
+                    except Exception as e:
+                        st.error(f"❌ Failed to generate plot: {e}")
+                    finally:
+                        if 'conn' in locals():
+                            conn.close()
 
 
             except Exception as e:
-                st.error(f"Failed to load Model A: {e}")
+                st.error(f"❌ Testing failed: {e}")
 
         elif test_model_type == "Model B (All BME680 Features + Time)":
             st.info("🔄 Loading Model B...")
@@ -1157,126 +1672,291 @@ def show():
                     scaler = joblib.load('models/B/scaler.pkl')
                 st.success("Model B loaded successfully!")
             
-                st.subheader("📝 Provide Input for Prediction")
+            except Exception as e:
+                st.error(f"Failed to load Model B: {e}")
 
+            try:
+                prediction_type = st.selectbox(
+                    "Select How You Would Like To Test the Model",
+                    ["-- Select Option --", "Entering Details for a Single Row", "Uploading a CSV file", "Selecting a Day from the Database"]
+                )
                 # Input fields
                 with open("resources/B/used_node_ids.txt", "r") as f:
                     options = [line.strip() for line in f if line.strip()]
 
-                options = sorted(options)
+                # Read the column order from the file
+                with open("resources/B/dataset_columns.txt", "r") as f:
+                    expected_columns = [line.strip() for line in f if line.strip()]
 
-                node_id = st.selectbox("Select Node ID", options=options, index=0)
-                
+            
 
-                # Ask for date and time separately
-                input_date = st.date_input("Select Date", value=date.today())
-                hour_text = st.text_input("Enter Hour (0–23)")
-                try:
-                    hour = int(hour_text)
-                    if not 0 <= hour <= 23:
-                        st.error("Hour must be between 0 and 23.")
+                if prediction_type == "Entering Details for a Single Row": 
+            
+                    st.subheader("📝 Provide Input for Prediction")
+
+                    options = sorted(options)
+
+                    node_id = st.selectbox("Select Node ID", options=options, index=0)
+                    st.subheader("📅 Enter Timestamp and Node Info")
+
+                    # Ask for date and time separately
+                    input_date = st.date_input("Select Date", value=date.today())
+                    hour_text = st.text_input("Enter Hour (0–23)")
+                    try:
+                        hour = int(hour_text)
+                        if not 0 <= hour <= 23:
+                            st.error("Hour must be between 0 and 23.")
+                            hour = None
+                    except ValueError:
+                        st.error("Please enter a valid number.")
                         hour = None
-                except ValueError:
-                    st.error("Please enter a valid number.")
-                    hour = None
                 
-                gas_resistance_text = st.text_input("Enter gas resistance.")
-                try:
-                    gas_resistance = float(gas_resistance_text)
-                except ValueError:
-                    st.error("Please enter a valid number.")
-                    gas_resistance = None
+                    gas_resistance_text = st.text_input("Enter gas resistance.")
+                    try:
+                        gas_resistance = float(gas_resistance_text)
+                    except ValueError:
+                        st.error("Please enter a valid number.")
+                        gas_resistance = None
+                    
+                    temperature_text = st.text_input("Enter temperature.")
+                    try:
+                        temperature_bme = float(temperature_text)
+                    except ValueError:
+                        st.error("Please enter a valid number.")
+                        hour = None
 
 
-                temperature_text = st.text_input("Enter temperature.")
-                try:
-                    temperature = float(temperature_text)
-                except ValueError:
-                    st.error("Please enter a valid number.")
-                    temperature = None
+                    humidity_text = st.text_input("Enter humidity.")
+                    try:
+                        humidity_bme = float(humidity_text)
+                    except ValueError:
+                        st.error("Please enter a valid number.")
+                        hour = None
 
 
-                humidity_text = st.text_input("Enter humidity.")
-                try:
-                    humidity = float(humidity_text)
-                except ValueError:
-                    st.error("Please enter a valid number.")
-                    humidity = None
+                    pressure_text = st.text_input("Enter pressure.")
+                    try:
+                        pressure = float(pressure_text)
+                    except ValueError:
+                        st.error("Please enter a valid number.")
+                        hour = None
 
 
-                pressure_text = st.text_input("Enter pressure.")
-                try:
-                    pressure = float(pressure_text)
-                except ValueError:
-                    st.error("Please enter a valid number.")
-                    pressure = None
+                    if st.button("📈 Predict CO₂ Level"):
+                        if temperature_bme is None or humidity_bme is None or pressure is None or gas_resistance is None or input_date is None or node_id is None or hour is None:
+                            st.warning("Please enter all fields.")
+                        else:
+                            try:
+                                # Extract time features
+                                week_number = input_date.isocalendar().week
+                                hour = hour
+                                dayofweek = input_date.weekday()
+                                month = input_date.month
+
+                                # Cyclic encodings
+                                hour_sin, hour_cos = cyclic_encode(hour, 24)
+                                dayofweek_sin, dayofweek_cos = cyclic_encode(dayofweek, 7)
+                                month_sin, month_cos = cyclic_encode(month, 12)
+                                week_sin, week_cos = cyclic_encode(week_number, 52)
+
+                                # One-hot encoding for node_id
+                                node_cols = [f"node_{i}" for i in options]
+                                node_encoding = {col: False for col in node_cols}
+                                if f"node_{node_id}" in node_encoding:
+                                    node_encoding[f"node_{node_id}"] = True
+
+                                # Create final DataFrame row
+                                input_dict = {
+                                    "temperature": temperature_bme,
+                                    "humidity": humidity_bme,
+                                    "pressure": pressure,
+                                    "gas_resistance": gas_resistance,
+                                    "week_number": week_number,
+                                    "hour_sin": hour_sin,
+                                    "hour_cos": hour_cos,
+                                    "dayofweek_sin": dayofweek_sin,
+                                    "dayofweek_cos": dayofweek_cos,
+                                    "month_sin": month_sin,
+                                    "month_cos": month_cos,
+                                    "week_number_sin": week_sin,
+                                    "week_number_cos": week_cos,
+                                    **node_encoding
+                                }
+
+                                input_df = pd.DataFrame([input_dict])
+
+                                                        
+                                expected_columns = [col for col in expected_columns if col != 'co2']
 
 
+                                input_df = input_df[expected_columns]
 
-                if st.button("📈 Predict CO₂ Level"):
-                    if gas_resistance is None or input_date is None or node_id is None or hour is None:
-                        st.warning("Please enter all fields.")
-                    else:
-                        try:
-                            # Extract time features
-                            week_number = input_date.isocalendar().week
-                            hour = hour
-                            dayofweek = input_date.weekday()
-                            month = input_date.month
-
-                            # Cyclic encodings
-                            hour_sin, hour_cos = cyclic_encode(hour, 24)
-                            dayofweek_sin, dayofweek_cos = cyclic_encode(dayofweek, 7)
-                            month_sin, month_cos = cyclic_encode(month, 12)
-                            week_sin, week_cos = cyclic_encode(week_number, 52)
-
-                            # One-hot encoding for node_id
-                            node_cols = [f"node_{i}" for i in options]
-                            node_encoding = {col: False for col in node_cols}
-                            if f"node_{node_id}" in node_encoding:
-                                node_encoding[f"node_{node_id}"] = True
-
-                            # Create final DataFrame row
-                            input_dict = {
-                                "temperature": temperature,
-                                "humidity": humidity,
-                                "pressure": pressure,
-                                "gas_resistance": gas_resistance,
-                                "week_number": week_number,
-                                "hour_sin": hour_sin,
-                                "hour_cos": hour_cos,
-                                "dayofweek_sin": dayofweek_sin,
-                                "dayofweek_cos": dayofweek_cos,
-                                "month_sin": month_sin,
-                                "month_cos": month_cos,
-                                "week_number_sin": week_sin,
-                                "week_number_cos": week_cos,
-                                **node_encoding
-                            }
-
-                            input_df = pd.DataFrame([input_dict])
-
-                            # Read the column order from the file
-                            with open("resources/B/dataset_columns.txt", "r") as f:
-                                expected_columns = [line.strip() for line in f if line.strip()]
                             
-                            expected_columns = [col for col in expected_columns if col != 'co2']
-                            
-                            
-                            input_df = input_df[expected_columns]
+                                # Scale input
+                                scaled_input = scaler.transform(input_df)
 
-                            # Scale input
-                            scaled_input = scaler.transform(input_df)
+                                # Predict
+                                predicted_co2 = model.predict(scaled_input)[0][0]
 
-                            # Predict
-                            predicted_co2 = model.predict(scaled_input)[0][0]
-
-                            st.success(f"🌿 Predicted CO₂ Level: **{predicted_co2:.2f} ppm**")
+                                st.success(f"🌿 Predicted CO₂ Level: **{predicted_co2:.2f} ppm**")
                         
+                            except Exception as e:
+                                st.error(f"❌ Single Row Prediction failed: {e}")
+
+                elif prediction_type == "Uploading a CSV file":
+                    st.subheader("📁 Upload CSV for Batch Prediction")
+                    uploaded_file = st.file_uploader("Upload a CSV file with a 'timestamp', 'temperature', 'humidity', 'pressure', 'gas_resistance', and 'node_id' column", type=["csv"])
+    
+                    if uploaded_file:
+                        try:
+                            df = pd.read_csv(uploaded_file)
+
+                            # Validate required columns
+                            required_cols = {'timestamp', 'temperature', 'humidity', 'pressure', 'gas_resistance', 'node_id'}
+                            if not required_cols.issubset(df.columns):
+                                st.error(f"CSV must contain columns: {required_cols}")
+                            else:
+                                # Convert timestamp column to datetime
+                                df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+                                df.dropna(subset=["timestamp", "gas_resistance", "temperature", "humidity", "pressure", "node_id"], inplace=True)
+
+                                # Extract time features
+                                df["hour"] = df["timestamp"].dt.hour
+                                df["dayofweek"] = df["timestamp"].dt.weekday
+                                df["month"] = df["timestamp"].dt.month
+                                df["week_number"] = df["timestamp"].dt.isocalendar().week
+
+                                # Cyclic encodings
+                                df["hour_sin"], df["hour_cos"] = cyclic_encode(df["hour"], 24)
+                                df["dayofweek_sin"], df["dayofweek_cos"] = cyclic_encode(df["dayofweek"], 7)
+                                df["month_sin"], df["month_cos"] = cyclic_encode(df["month"], 12)
+                                df["week_number_sin"], df["week_number_cos"] = cyclic_encode(df["week_number"], 52)
+
+                                # One-hot encoding for node_id
+                                node_cols = [f"node_{i}" for i in options]
+                                for col in node_cols:
+                                    df[col] = (df["node_id"] == int(col.split("_")[1])).astype(bool)
+
+                            
+                                expected_columns = [col for col in expected_columns if col != 'co2']
+
+                                # Scale and predict
+                                X = df[expected_columns]
+                                X_scaled = scaler.transform(X)
+                                predictions = model.predict(X_scaled).flatten()
+                                df["predicted_co2"] = predictions
+
+                                st.success("✅ Predictions completed!")
+                                st.dataframe(df.head())
+
+                                st.download_button(
+                                    label="📥 Download CSV with Predictions",
+                                    data=df.to_csv(index=False),
+                                    file_name="predicted_co2.csv",
+                                    mime="text/csv"
+                                )
+                                
                         except Exception as e:
-                            st.error(f"❌ Prediction failed: {e}")
+                            st.error(f"❌ Failed to process file: {e}")
+
+                elif prediction_type == "Selecting a Day from the Database":
+                    st.subheader("📊 Compare Predicted vs Actual CO₂")
+
+                    # User selects
+
+                    if not os.path.exists(db_path):
+                        st.error("Database file not found. Please check your .env configuration.")
+                        return
+        
+                    try:
+                        conn = sqlite3.connect(db_path)
+        
+                        # Get available date range
+                        min_date, max_date, default_start, default_end = get_date_range_for_table(conn)
+
+                        selected_date = st.date_input(
+                            "📅 Select Date",
+                            value=default_start,
+                            min_value=min_date,
+                            max_value=max_date,
+                            key="db_start_date"
+                        )
+                        selected_date = pd.to_datetime(selected_date)
+                        start_dt = selected_date.strftime("%Y-%m-%d") + " 00:00:00"
+                        end_dt = selected_date.strftime("%Y-%m-%d") + " 23:59:59"
+                        selected_node = st.selectbox("Select Node ID", options=range(6, 13))
+        
+
+
+                    
+                        query = f"""
+                            SELECT m.timestamp, m.node_id, b.temperature, b.humidity, b.pressure, b.gas_resistance, s.co2
+                            FROM measurements m
+                            JOIN sensor_bme680 b ON m.id = b.measurement_id
+                            JOIN sensor_scd30 s ON m.id = s.measurement_id
+                            WHERE m.timestamp >= '{start_dt}'
+                            AND m.timestamp <= '{end_dt}'
+                            AND m.node_id = {selected_node}
+                            ORDER BY m.timestamp
+                            """
+                        df_day = pd.read_sql_query(query,conn)
+                        st.write(df_day.head())
+
+                        if df_day.empty:
+                            st.warning("No data found for the selected date and node.")
+                            return
+            
+                        cols_to_scale = ['temperature', 'humidity', 'pressure', 'co2']
+                        cols_to_scale_present = [col for col in cols_to_scale if col in df_day.columns]
+                        df_day[cols_to_scale_present] = df_day[cols_to_scale_present].apply(pd.to_numeric, errors='coerce')
+                        df_day[cols_to_scale_present] = df_day[cols_to_scale_present] * 1e-2
+
+                        # Feature engineering
+                        df_day["timestamp"] = pd.to_datetime(df_day["timestamp"])
+                        df_day["hour"] = df_day["timestamp"].dt.hour
+                        df_day["dayofweek"] = df_day["timestamp"].dt.weekday
+                        df_day["month"] = df_day["timestamp"].dt.month
+                        df_day["week_number"] = df_day["timestamp"].dt.isocalendar().week
+
+                        # Cyclic encodings
+                        df_day["hour_sin"], df_day["hour_cos"] = cyclic_encode(df_day["hour"], 24)
+                        df_day["dayofweek_sin"], df_day["dayofweek_cos"] = cyclic_encode(df_day["dayofweek"], 7)
+                        df_day["month_sin"], df_day["month_cos"] = cyclic_encode(df_day["month"], 12)
+                        df_day["week_number_sin"], df_day["week_number_cos"] = cyclic_encode(df_day["week_number"], 52)
+
+                        # One-hot encode node
+                        for i in options:
+                            df_day[f"node_{i}"] = (df_day["node_id"] == i).astype(bool)
+
+                        # Prepare feature matrix
+                        expected_columns = [col for col in expected_columns if col != 'co2']
+
+                        X = df_day[expected_columns]
+                        X_scaled = scaler.transform(X)
+
+                        # Predict
+                        df_day["predicted_co2"] = model.predict(X_scaled).flatten()
+
+                        # Plot
+                        fig, ax = plt.subplots(figsize=(10, 5))
+                        ax.plot(df_day["timestamp"], df_day["co2"], label="Actual CO₂", marker='o', linestyle='-')
+                        ax.plot(df_day["timestamp"], df_day["predicted_co2"], label="Predicted CO₂", marker='x', linestyle='--')
+                        ax.set_title(f"CO₂: Prediction vs Actual | Node {selected_node} | {selected_date.date()}")
+                        ax.set_xlabel("Time")
+                        ax.set_ylabel("CO₂ (ppm)")
+                        ax.legend()
+                        ax.grid(True)
+                        st.pyplot(fig)
+
+                    except Exception as e:
+                        st.error(f"❌ Failed to generate plot: {e}")
+                    finally:
+                        if 'conn' in locals():
+                            conn.close()
+
+
             except Exception as e:
-                st.error(f"Failed to load Model B: {e}")
+                st.error(f"❌ Testing failed: {e}")
                 
 
         elif test_model_type == "-- Select Test Model --":
