@@ -286,19 +286,18 @@ def show():
             )
 
             if results[0] is not None:
-                df_pca, df_scaled, df_temporal, kmeans, pca, process_results, sensor_scaler, temporal_scaler, feature_names = results
+                df_pca, df_scaled, df_for_clustering, kmeans, pca, process_results, sensor_scaler, feature_names = results
 
                 # Store results in session state
                 st.session_state.analysis_results = {
                     "df_pca": df_pca,
                     "df_scaled": df_scaled,
-                    "df_temporal": df_temporal,
+                    "df_for_clustering": df_for_clustering,
                     "kmeans": kmeans,
                     "pca": pca,
                     "process_results": process_results,
                     "params": params,
                     "scaler": sensor_scaler,
-                    "temporal_scaler": temporal_scaler,
                     "feature_names": feature_names,
                 }
 
@@ -306,12 +305,12 @@ def show():
 
                 # Display results
                 display_analysis_results(
-                    df_pca, df_scaled, df_temporal, kmeans, pca, params, process_results
+                    df_pca, df_scaled, df_for_clustering, kmeans, pca, params, process_results
                 )
                 
                 # Add real-time cluster prediction interface
                 display_realtime_prediction_interface(
-                    kmeans, sensor_scaler, temporal_scaler, feature_names, params
+                    kmeans, sensor_scaler, feature_names, params
                 )
             else:
                 st.error(
@@ -334,7 +333,7 @@ def show():
         display_analysis_results(
             results["df_pca"],
             results["df_scaled"],
-            results["df_temporal"],
+            results.get("df_for_clustering", results.get("df_temporal")),  # backward compatibility
             results["kmeans"],
             results["pca"],
             results["params"],
@@ -345,7 +344,6 @@ def show():
         display_realtime_prediction_interface(
             results["kmeans"],
             results.get("scaler"),
-            results.get("temporal_scaler"),
             results.get("feature_names"),
             results["params"]
         )
@@ -528,40 +526,19 @@ def get_clusters_for_period(
 
         st.success(f"✅ Outlier removal completed")
 
-    # Step 4: Temporal Feature Engineering
-    with st.expander("⏰ Step 4: Temporal Feature Engineering", expanded=False):
-        st.write("**Adding temporal features for better clustering:**")
+    # Step 4: Prepare Data for Clustering
+    with st.expander("🔧 Step 4: Prepare Data for Clustering", expanded=False):
+        st.write("**Preparing sensor data for clustering analysis:**")
 
-        # Add temporal features for better clustering
-        df_temporal = df_scaled.copy()
+        # Use only sensor features for clustering
+        df_for_clustering = df_scaled.copy()
 
-        # Extract temporal features safely
-        timestamps = pd.Series(df_temporal.index, index=df_temporal.index)
-        df_temporal["hour"] = timestamps.dt.hour
-        df_temporal["day_of_week"] = timestamps.dt.dayofweek
-        df_temporal["is_weekend"] = df_temporal["day_of_week"].isin([5, 6]).astype(int)
-        start_date_obj = timestamps.min()
-        df_temporal["day_of_period"] = (timestamps - start_date_obj).dt.days
+        st.write(f"• Using pure sensor data for clustering")
+        st.write(f"• No temporal features added - letting data speak for itself")
+        st.write(f"• Total features for clustering: {df_for_clustering.shape[1]}")
+        st.write(f"• Features: {list(df_for_clustering.columns)}")
 
-        # Normalize temporal features
-        temporal_scaler = StandardScaler()
-        temporal_features = ["hour", "day_of_week", "is_weekend", "day_of_period"]
-        df_temporal[temporal_features] = temporal_scaler.fit_transform(
-            df_temporal[temporal_features]
-        )
-        
-        # Store temporal scaler for later use
-        temporal_scaler_stored = temporal_scaler
-
-        st.write(f"• Temporal features added: {len(temporal_features)}")
-        st.write(f"  - Hour of day (0-23)")
-        st.write(f"  - Day of week (0-6)")
-        st.write(f"  - Weekend indicator (0/1)")
-        st.write(f"  - Day of analysis period (0-{num_days-1})")
-        st.write(f"• Temporal features normalized using StandardScaler")
-        st.write(f"• Total features for clustering: {df_temporal.shape[1]}")
-
-        st.success(f"✅ Temporal feature engineering completed")
+        st.success(f"✅ Data preparation completed")
 
     # Step 5: Principal Component Analysis (PCA)
     with st.expander("🔬 Step 5: Principal Component Analysis (PCA)", expanded=False):
@@ -592,10 +569,10 @@ def get_clusters_for_period(
 
     # Step 6: K-Means Clustering
     with st.expander("🎯 Step 6: K-Means Clustering", expanded=False):
-        st.write("**Performing K-Means clustering on sensor and temporal features:**")
+        st.write("**Performing K-Means clustering on pure sensor data:**")
 
-        # Clustering using both sensor data and temporal features
-        clustering_features = df_temporal
+        # Clustering using only sensor data
+        clustering_features = df_for_clustering
         kmeans = KMeans(n_clusters=clusters, random_state=42, n_init=10)
 
         with st.spinner("Running K-Means clustering..."):
@@ -607,9 +584,7 @@ def get_clusters_for_period(
         cluster_counts = pd.Series(cluster_labels).value_counts().sort_index()
 
         st.write(f"• Number of clusters: {clusters}")
-        st.write(
-            f"• Features used for clustering: {clustering_features.shape[1]} (sensor + temporal)"
-        )
+        st.write(f"• Features used for clustering: {clustering_features.shape[1]} (sensor only)")
         st.write(f"• Clustering algorithm: K-Means with random_state=42")
         st.write(f"• Cluster distribution:")
         for cluster_id, count in cluster_counts.items():
@@ -668,7 +643,7 @@ def get_clusters_for_period(
 
     st.success("🎉 All analysis steps completed successfully!")
 
-    return df_pca, df_scaled, df_temporal, kmeans, pca, process_results, sensor_scaler, temporal_scaler_stored, features
+    return df_pca, df_scaled, df_for_clustering, kmeans, pca, process_results, sensor_scaler, features
 
 
 def display_analysis_results(
@@ -1480,11 +1455,11 @@ def create_cluster_visualizations(
                 st.plotly_chart(fig, use_container_width=True)
 
 
-def display_realtime_prediction_interface(kmeans, sensor_scaler, temporal_scaler, feature_names, params):
+def display_realtime_prediction_interface(kmeans, sensor_scaler, feature_names, params):
     """Display real-time cluster prediction interface for new data points."""
     
     # Only show if we have the required components
-    if not all([kmeans is not None, sensor_scaler is not None, temporal_scaler is not None, feature_names is not None and len(feature_names) > 0]):
+    if not all([kmeans is not None, sensor_scaler is not None, feature_names is not None and len(feature_names) > 0]):
         return
     
     st.divider()
@@ -1542,30 +1517,7 @@ def display_realtime_prediction_interface(kmeans, sensor_scaler, temporal_scaler
                 )
             col_idx += 1
         
-        # Add temporal inputs
-        st.subheader("⏰ Temporal Information")
-        
-        col1, col2, col3 = st.columns(3)
-        
-        with col1:
-            input_hour = st.slider("Hour of Day", 0, 23, 12, key="input_hour")
-        
-        with col2:
-            input_day_of_week = st.selectbox(
-                "Day of Week", 
-                ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-                index=0,
-                key="input_day_of_week"
-            )
-        
-        with col3:
-            input_day_of_period = st.number_input(
-                "Day of Analysis Period", 
-                min_value=0, 
-                max_value=params["num_days"]-1, 
-                value=0,
-                key="input_day_of_period"
-            )
+        # No temporal inputs needed - using pure sensor data
         
         # Predict button
         predict_button = st.form_submit_button("🔮 Predict Cluster", type="primary")
@@ -1588,30 +1540,8 @@ def display_realtime_prediction_interface(kmeans, sensor_scaler, temporal_scaler
                     columns=feature_names
                 )
                 
-                # Add temporal features
-                day_name_to_number = {
-                    "Monday": 0, "Tuesday": 1, "Wednesday": 2, "Thursday": 3,
-                    "Friday": 4, "Saturday": 5, "Sunday": 6
-                }
-                
-                day_of_week_num = day_name_to_number[input_day_of_week]
-                is_weekend = 1 if day_of_week_num in [5, 6] else 0
-                
-                temporal_features = pd.DataFrame([[
-                    input_hour, 
-                    day_of_week_num, 
-                    is_weekend, 
-                    input_day_of_period
-                ]], columns=["hour", "day_of_week", "is_weekend", "day_of_period"])
-                
-                # Apply temporal scaling
-                temporal_features_scaled = pd.DataFrame(
-                    temporal_scaler.transform(temporal_features),
-                    columns=["hour", "day_of_week", "is_weekend", "day_of_period"]
-                )
-                
-                # Combine all features
-                all_features = pd.concat([new_df_scaled, temporal_features_scaled], axis=1)
+                # Use only sensor features for prediction
+                all_features = new_df_scaled
                 
                 # Predict cluster
                 predicted_cluster = kmeans.predict(all_features)[0]
@@ -1674,13 +1604,7 @@ def display_realtime_prediction_interface(kmeans, sensor_scaler, temporal_scaler
                         "Scaled Value": new_df_scaled[feature].iloc[0]
                     })
                 
-                # Temporal inputs
-                input_summary.extend([
-                    {"Feature": "Hour", "Input Value": input_hour, "Scaled Value": temporal_features_scaled["hour"].iloc[0]},
-                    {"Feature": "Day of Week", "Input Value": input_day_of_week, "Scaled Value": temporal_features_scaled["day_of_week"].iloc[0]},
-                    {"Feature": "Is Weekend", "Input Value": is_weekend, "Scaled Value": temporal_features_scaled["is_weekend"].iloc[0]},
-                    {"Feature": "Day of Period", "Input Value": input_day_of_period, "Scaled Value": temporal_features_scaled["day_of_period"].iloc[0]}
-                ])
+                # Only sensor features - no temporal data
                 
                 input_summary_df = pd.DataFrame(input_summary)
                 st.dataframe(input_summary_df, use_container_width=True, hide_index=True)
