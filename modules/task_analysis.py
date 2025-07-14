@@ -1466,31 +1466,148 @@ def display_realtime_prediction_interface(kmeans, sensor_scaler, feature_names, 
     st.header("🔮 Real-time Cluster Prediction")
     st.markdown("Input new sensor data points to see which cluster they match closest to.")
     
+    # Get cluster centroids and transform them back to original scale
+    cluster_centroids = kmeans.cluster_centers_
+    n_clusters = len(cluster_centroids)
+    
+    # Transform centroids back to original scale for display
+    centroids_original = sensor_scaler.inverse_transform(cluster_centroids)
+    
+    # Create dataframe with cluster centroids
+    centroids_df = pd.DataFrame(centroids_original, columns=feature_names)
+    centroids_df.index = [f"Cluster {i}" for i in range(n_clusters)]
+    
+    # Get cluster sizes from stored results to find most popular cluster
+    most_popular_cluster = 0
+    if "analysis_results" in st.session_state:
+        df_pca = st.session_state.analysis_results["df_pca"]
+        cluster_counts = df_pca["cluster"].value_counts().sort_index()
+        most_popular_cluster = int(cluster_counts.idxmax())
+    
+    # Get min/max values from the original data for realistic bounds
+    # Use the analysis results to get the original data bounds
+    data_bounds = {}
+    if "analysis_results" in st.session_state:
+        # Get original data bounds from the scaled data by inverse transforming extreme values
+        df_scaled = st.session_state.analysis_results["df_scaled"]
+        
+        for i, feature in enumerate(feature_names):
+            if feature in df_scaled.columns:
+                # Get min/max of scaled data
+                scaled_min = df_scaled[feature].min()
+                scaled_max = df_scaled[feature].max()
+                
+                # Create dummy arrays to inverse transform
+                dummy_min = np.zeros(len(feature_names))
+                dummy_max = np.zeros(len(feature_names))
+                dummy_min[i] = scaled_min
+                dummy_max[i] = scaled_max
+                
+                # Inverse transform to get original bounds
+                original_min = sensor_scaler.inverse_transform([dummy_min])[0][i]
+                original_max = sensor_scaler.inverse_transform([dummy_max])[0][i]
+                
+                data_bounds[feature] = {
+                    "min": float(original_min),
+                    "max": float(original_max),
+                    "range": float(original_max - original_min)
+                }
+    
+    # Fallback bounds if we can't get from data
+    fallback_bounds = {
+        "gas_resistance": {"min": 0.0, "max": 10000000.0, "range": 10000000.0},
+        "pressure": {"min": 900.0, "max": 1100.0, "range": 200.0},
+        "bme_temp": {"min": -10.0, "max": 50.0, "range": 60.0},
+        "bme_hum": {"min": 0.0, "max": 100.0, "range": 100.0},
+        "co2": {"min": 300.0, "max": 5000.0, "range": 4700.0},
+        "mass_conc_pm1": {"min": 0.0, "max": 1000.0, "range": 1000.0},
+        "mass_conc_pm2_5": {"min": 0.0, "max": 1000.0, "range": 1000.0},
+        "mass_conc_pm4": {"min": 0.0, "max": 1000.0, "range": 1000.0},
+        "mass_conc_pm10": {"min": 0.0, "max": 1000.0, "range": 1000.0},
+        "num_conc_pm0_5": {"min": 0.0, "max": 10000.0, "range": 10000.0},
+        "num_conc_pm1": {"min": 0.0, "max": 10000.0, "range": 10000.0},
+        "num_conc_pm2_5": {"min": 0.0, "max": 10000.0, "range": 10000.0},
+        "num_conc_pm4": {"min": 0.0, "max": 10000.0, "range": 10000.0},
+        "num_conc_pm10": {"min": 0.0, "max": 10000.0, "range": 10000.0},
+        "particle_size": {"min": 0.0, "max": 10.0, "range": 10.0},
+    }
+    
+    # Create expandable section to show cluster centroids
+    with st.expander("📊 View Cluster Centroids (Original Scale)", expanded=False):
+        st.markdown("**Cluster centroids in original sensor units:**")
+        st.dataframe(centroids_df, use_container_width=True)
+        st.info(f"💡 Most popular cluster: **Cluster {most_popular_cluster}** (used as default values below)")
+    
     # Create input form
     with st.form("prediction_form"):
         st.subheader("📊 Enter Sensor Values")
         
+        # Add option to select starting values
+        col1, col2 = st.columns([2, 1])
+        with col1:
+            st.markdown("**Choose starting values:**")
+            
+        with col2:
+            preset_option = st.selectbox(
+                "Preset Values",
+                options=[f"Cluster {i}" for i in range(n_clusters)] + ["Custom"],
+                index=most_popular_cluster,
+                help="Select cluster centroid as starting values or use custom values"
+            )
+        
+        # Get default values based on selection
+        if preset_option != "Custom":
+            cluster_idx = int(preset_option.split()[1])
+            default_values = {
+                feature: centroids_original[cluster_idx][i] 
+                for i, feature in enumerate(feature_names)
+            }
+            st.info(f"📋 Using **{preset_option}** centroid values as starting points")
+        else:
+            # Use overall reasonable defaults for custom
+            default_values = {
+                feature: centroids_original[most_popular_cluster][i] 
+                for i, feature in enumerate(feature_names)
+            }
+            st.info(f"📋 Using **Cluster {most_popular_cluster}** centroid values as starting points")
+        
         # Create input fields for each sensor feature
         input_values = {}
         
-        # Common sensor features with reasonable defaults and ranges
-        sensor_configs = {
-            "gas_resistance": {"min": 0, "max": 10000000, "default": 100000, "step": 1000, "format": "%.0f"},
-            "pressure": {"min": 900.0, "max": 1100.0, "default": 1013.0, "step": 0.1, "format": "%.1f"},
-            "bme_temp": {"min": -10.0, "max": 50.0, "default": 20.0, "step": 0.1, "format": "%.1f"},
-            "bme_hum": {"min": 0.0, "max": 100.0, "default": 50.0, "step": 0.1, "format": "%.1f"},
-            "co2": {"min": 300, "max": 5000, "default": 400, "step": 1, "format": "%.0f"},
-            "mass_conc_pm1": {"min": 0.0, "max": 1000.0, "default": 10.0, "step": 0.1, "format": "%.1f"},
-            "mass_conc_pm2_5": {"min": 0.0, "max": 1000.0, "default": 15.0, "step": 0.1, "format": "%.1f"},
-            "mass_conc_pm4": {"min": 0.0, "max": 1000.0, "default": 20.0, "step": 0.1, "format": "%.1f"},
-            "mass_conc_pm10": {"min": 0.0, "max": 1000.0, "default": 25.0, "step": 0.1, "format": "%.1f"},
-            "num_conc_pm0_5": {"min": 0, "max": 10000, "default": 100, "step": 1, "format": "%.0f"},
-            "num_conc_pm1": {"min": 0, "max": 10000, "default": 80, "step": 1, "format": "%.0f"},
-            "num_conc_pm2_5": {"min": 0, "max": 10000, "default": 60, "step": 1, "format": "%.0f"},
-            "num_conc_pm4": {"min": 0, "max": 10000, "default": 40, "step": 1, "format": "%.0f"},
-            "num_conc_pm10": {"min": 0, "max": 10000, "default": 20, "step": 1, "format": "%.0f"},
-            "particle_size": {"min": 0.0, "max": 10.0, "default": 1.0, "step": 0.01, "format": "%.2f"},
-        }
+        # Generate sensor configs based on actual data bounds
+        def get_sensor_config(feature):
+            """Get sensor configuration based on actual data bounds."""
+            bounds = data_bounds.get(feature, fallback_bounds.get(feature, {
+                "min": 0.0, "max": 1000.0, "range": 1000.0
+            }))
+            
+            # Calculate appropriate step size based on range
+            range_val = bounds["range"]
+            if range_val > 10000:
+                step = 1000.0  # Ensure float type
+                format_str = "%.0f"
+            elif range_val > 1000:
+                step = 100.0  # Ensure float type
+                format_str = "%.0f"
+            elif range_val > 100:
+                step = 10.0   # Ensure float type
+                format_str = "%.0f"
+            elif range_val > 10:
+                step = 1.0    # Ensure float type
+                format_str = "%.0f"
+            elif range_val > 1:
+                step = 0.1
+                format_str = "%.1f"
+            else:
+                step = 0.01
+                format_str = "%.2f"
+            
+            return {
+                "min": float(bounds["min"]),  # Ensure float type
+                "max": float(bounds["max"]),  # Ensure float type
+                "step": step,
+                "format": format_str
+            }
         
         # Create columns for organized input
         n_cols = 3
@@ -1499,9 +1616,10 @@ def display_realtime_prediction_interface(kmeans, sensor_scaler, feature_names, 
         
         for feature in feature_names:
             with cols[col_idx % n_cols]:
-                config = sensor_configs.get(feature, {
-                    "min": -1000.0, "max": 1000.0, "default": 0.0, "step": 0.1, "format": "%.1f"
-                })
+                config = get_sensor_config(feature)
+                
+                # Get default value from selected preset
+                default_value = default_values.get(feature, 0.0)
                 
                 # Clean up feature name for display
                 display_name = feature.replace("_", " ").title()
@@ -1510,14 +1628,13 @@ def display_realtime_prediction_interface(kmeans, sensor_scaler, feature_names, 
                     display_name,
                     min_value=config["min"],
                     max_value=config["max"],
-                    value=config["default"],
+                    value=float(default_value),
                     step=config["step"],
                     format=config["format"],
-                    key=f"input_{feature}"
+                    key=f"input_{feature}_{preset_option}",  # Include preset in key to force update
+                    help=f"Default from {preset_option}: {default_value:.3f} | Range: {config['min']:.2f} - {config['max']:.2f}"
                 )
             col_idx += 1
-        
-        # No temporal inputs needed - using pure sensor data
         
         # Predict button
         predict_button = st.form_submit_button("🔮 Predict Cluster", type="primary")
@@ -1598,13 +1715,13 @@ def display_realtime_prediction_interface(kmeans, sensor_scaler, feature_names, 
                 
                 # Sensor inputs
                 for feature in feature_names:
+                    bounds = data_bounds.get(feature, fallback_bounds.get(feature, {"min": 0, "max": 1000}))
                     input_summary.append({
                         "Feature": feature.replace("_", " ").title(),
                         "Input Value": input_values[feature],
-                        "Scaled Value": new_df_scaled[feature].iloc[0]
+                        "Scaled Value": new_df_scaled[feature].iloc[0],
+                        "Data Range": f"{bounds['min']:.2f} - {bounds['max']:.2f}"
                     })
-                
-                # Only sensor features - no temporal data
                 
                 input_summary_df = pd.DataFrame(input_summary)
                 st.dataframe(input_summary_df, use_container_width=True, hide_index=True)
@@ -1616,8 +1733,11 @@ def display_realtime_prediction_interface(kmeans, sensor_scaler, feature_names, 
                 - **Confidence**: How certain the model is (based on distance to cluster centers)
                 - **Distance**: Lower distances indicate better matches
                 - **Scaled Values**: Your inputs after applying the same normalization used during training
+                - **Data Range**: The actual min/max values seen in the training data
                 """)
                 
             except Exception as e:
                 st.error(f"❌ Error during prediction: {str(e)}")
                 st.exception(e)
+        
+
