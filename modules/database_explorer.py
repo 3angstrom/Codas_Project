@@ -111,11 +111,17 @@ def show():
         
         min_date, max_date, default_start, default_end = get_date_range_for_table(conn)
         
+        # Initialize session state for date values if not present
+        if 'selected_start_date' not in st.session_state:
+            st.session_state.selected_start_date = default_start
+        if 'selected_end_date' not in st.session_state:
+            st.session_state.selected_end_date = default_end
+        
         col1, col2 = st.columns(2)
         with col1:
             start_date = st.date_input(
                 "Start Date:",
-                value=default_start,
+                value=st.session_state.selected_start_date,
                 min_value=min_date,
                 max_value=max_date,
                 key="db_start_date"
@@ -124,56 +130,69 @@ def show():
         with col2:
             end_date = st.date_input(
                 "End Date:",
-                value=default_end,
+                value=st.session_state.selected_end_date,
                 min_value=min_date,
                 max_value=max_date,
                 key="db_end_date"
             )
         
+        # Update session state when widgets change
+        if start_date != st.session_state.selected_start_date:
+            st.session_state.selected_start_date = start_date
+        if end_date != st.session_state.selected_end_date:
+            st.session_state.selected_end_date = end_date
+        
+        # Use session state values for consistency (especially after quick select buttons)
+        query_start_date = st.session_state.selected_start_date
+        query_end_date = st.session_state.selected_end_date
+        
         # Validate date range
-        if start_date > end_date:
+        if query_start_date > query_end_date:
             st.error("Start date must be before end date.")
             conn.close()
             return
         
-        date_diff = (end_date - start_date).days
+        date_diff = (query_end_date - query_start_date).days
         if date_diff > 31:
             st.warning(f"⚠️ Date range is {date_diff} days. Consider a shorter range for better performance.")
         
         # Time period quick select
         st.markdown("**Quick Select:**")
-        col1, col2, col3, col4 = st.columns(4)
         
-        with col1:
-            if st.button("Last 7 Days"):
-                st.session_state.db_start_date = max_date - timedelta(days=7)
-                st.session_state.db_end_date = max_date
-                st.rerun()
+        # Generate dynamic date options based on actual data
+        data_start_year = min_date.year
+        data_end_year = max_date.year
         
-        with col2:
-            if st.button("Last Month"):
-                st.session_state.db_start_date = max_date - timedelta(days=30)
-                st.session_state.db_end_date = max_date
-                st.rerun()
+        # Create columns based on how many options we have
+        quick_options = []
+        quick_options.append(("Last 7 Days", max_date - timedelta(days=7), max_date))
+        quick_options.append(("Last Month", max_date - timedelta(days=30), max_date))
         
-        with col3:
-            if st.button("Dec 2022"):
-                st.session_state.db_start_date = datetime(2022, 12, 1).date()
-                st.session_state.db_end_date = datetime(2022, 12, 31).date()
-                st.rerun()
+        # Add the most recent complete month if we have data
+        if max_date.day > 1:  # Not the first day of month
+            prev_month = max_date.replace(day=1) - timedelta(days=1)
+            month_start = prev_month.replace(day=1)
+            quick_options.append((f"{prev_month.strftime('%b %Y')}", month_start, prev_month))
         
-        with col4:
-            if st.button("Jan 2021"):
-                st.session_state.db_start_date = datetime(2021, 1, 1).date()
-                st.session_state.db_end_date = datetime(2021, 1, 31).date()
-                st.rerun()
+        # Add full data range option
+        quick_options.append(("All Data", min_date, max_date))
+        
+        # Create columns for buttons
+        cols = st.columns(len(quick_options))
+        
+        for i, (label, start_date_opt, end_date_opt) in enumerate(quick_options):
+            with cols[i]:
+                if st.button(label):
+                    st.session_state.selected_start_date = max(start_date_opt, min_date)
+                    st.session_state.selected_end_date = min(end_date_opt, max_date)
+                    st.rerun()
         
         # Build query based on selected table
         if selected_table == 'measurements':
             query = f"""
             SELECT * FROM measurements 
-            WHERE timestamp >= '{start_date}' 
-            AND timestamp <= '{end_date} 23:59:59'
+            WHERE timestamp >= '{query_start_date}' 
+            AND timestamp <= '{query_end_date} 23:59:59'
             ORDER BY timestamp DESC
             LIMIT 10000
             """
@@ -186,14 +205,17 @@ def show():
             SELECT s.*, m.timestamp, m.node_id
             FROM {selected_table} s
             JOIN measurements m ON s.{join_col} = m.id
-            WHERE m.timestamp >= '{start_date}'
-            AND m.timestamp <= '{end_date} 23:59:59'
+            WHERE m.timestamp >= '{query_start_date}'
+            AND m.timestamp <= '{query_end_date} 23:59:59'
             ORDER BY m.timestamp DESC
             LIMIT 10000
             """
         
         # Execute query and display results
         st.subheader(f"📊 {selected_table.title()} Data")
+        
+        # Show current date range being queried
+        st.info(f"📅 Querying data from **{query_start_date}** to **{query_end_date}** ({date_diff} days)")
         
         try:
             with st.spinner("Loading data..."):
