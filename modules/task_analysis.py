@@ -286,7 +286,7 @@ def show():
             )
 
             if results[0] is not None:
-                df_pca, df_scaled, df_temporal, kmeans, pca, process_results = results
+                df_pca, df_scaled, df_temporal, kmeans, pca, process_results, sensor_scaler, temporal_scaler, feature_names = results
 
                 # Store results in session state
                 st.session_state.analysis_results = {
@@ -297,6 +297,9 @@ def show():
                     "pca": pca,
                     "process_results": process_results,
                     "params": params,
+                    "scaler": sensor_scaler,
+                    "temporal_scaler": temporal_scaler,
+                    "feature_names": feature_names,
                 }
 
                 st.success("✅ Analysis completed successfully!")
@@ -304,6 +307,11 @@ def show():
                 # Display results
                 display_analysis_results(
                     df_pca, df_scaled, df_temporal, kmeans, pca, params, process_results
+                )
+                
+                # Add real-time cluster prediction interface
+                display_realtime_prediction_interface(
+                    kmeans, sensor_scaler, temporal_scaler, feature_names, params
                 )
             else:
                 st.error(
@@ -331,6 +339,15 @@ def show():
             results["pca"],
             results["params"],
             results.get("process_results", None),
+        )
+        
+        # Add real-time cluster prediction interface
+        display_realtime_prediction_interface(
+            results["kmeans"],
+            results.get("scaler"),
+            results.get("temporal_scaler"),
+            results.get("feature_names"),
+            results["params"]
         )
     else:
         st.info(
@@ -476,6 +493,9 @@ def get_clusters_for_period(
         df_scaled = pd.DataFrame(
             scaler.fit_transform(df_analysis), columns=features, index=df_analysis.index
         )
+        
+        # Store scaler for later use
+        sensor_scaler = scaler
 
         st.success(f"✅ Data preprocessing completed")
         st.write(f"• Features standardized using StandardScaler")
@@ -529,6 +549,9 @@ def get_clusters_for_period(
         df_temporal[temporal_features] = temporal_scaler.fit_transform(
             df_temporal[temporal_features]
         )
+        
+        # Store temporal scaler for later use
+        temporal_scaler_stored = temporal_scaler
 
         st.write(f"• Temporal features added: {len(temporal_features)}")
         st.write(f"  - Hour of day (0-23)")
@@ -645,7 +668,7 @@ def get_clusters_for_period(
 
     st.success("🎉 All analysis steps completed successfully!")
 
-    return df_pca, df_scaled, df_temporal, kmeans, pca, process_results
+    return df_pca, df_scaled, df_temporal, kmeans, pca, process_results, sensor_scaler, temporal_scaler_stored, features
 
 
 def display_analysis_results(
@@ -1456,26 +1479,221 @@ def create_cluster_visualizations(
                 fig.update_layout(showlegend=False)
                 st.plotly_chart(fig, use_container_width=True)
 
-        if len(top_features) >= 4:
-            col1, col2 = st.columns(2)
 
-            for idx, (feature, _) in enumerate(top_features[2:4]):
-                with col1 if idx == 0 else col2:
-                    feature_subset = feature_df[feature_df["Feature"] == feature]
-
-                    fig = px.bar(
-                        feature_subset,
-                        x="Cluster",
-                        y="Mean_Value",
-                        title=f"{feature} by Cluster",
-                        color="Cluster",
-                        color_discrete_map={
-                            f"Cluster {cid}": cluster_color_map[str(cid)]
-                            for cid in cluster_ids
-                        },
-                        category_orders={
-                            "Cluster": [f"Cluster {cid}" for cid in sorted(cluster_ids)]
-                        },
-                    )
-                    fig.update_layout(showlegend=False)
-                    st.plotly_chart(fig, use_container_width=True)
+def display_realtime_prediction_interface(kmeans, sensor_scaler, temporal_scaler, feature_names, params):
+    """Display real-time cluster prediction interface for new data points."""
+    
+    # Only show if we have the required components
+    if not all([kmeans is not None, sensor_scaler is not None, temporal_scaler is not None, feature_names is not None and len(feature_names) > 0]):
+        return
+    
+    st.divider()
+    st.header("🔮 Real-time Cluster Prediction")
+    st.markdown("Input new sensor data points to see which cluster they match closest to.")
+    
+    # Create input form
+    with st.form("prediction_form"):
+        st.subheader("📊 Enter Sensor Values")
+        
+        # Create input fields for each sensor feature
+        input_values = {}
+        
+        # Common sensor features with reasonable defaults and ranges
+        sensor_configs = {
+            "gas_resistance": {"min": 0, "max": 10000000, "default": 100000, "step": 1000, "format": "%.0f"},
+            "pressure": {"min": 900.0, "max": 1100.0, "default": 1013.0, "step": 0.1, "format": "%.1f"},
+            "bme_temp": {"min": -10.0, "max": 50.0, "default": 20.0, "step": 0.1, "format": "%.1f"},
+            "bme_hum": {"min": 0.0, "max": 100.0, "default": 50.0, "step": 0.1, "format": "%.1f"},
+            "co2": {"min": 300, "max": 5000, "default": 400, "step": 1, "format": "%.0f"},
+            "mass_conc_pm1": {"min": 0.0, "max": 1000.0, "default": 10.0, "step": 0.1, "format": "%.1f"},
+            "mass_conc_pm2_5": {"min": 0.0, "max": 1000.0, "default": 15.0, "step": 0.1, "format": "%.1f"},
+            "mass_conc_pm4": {"min": 0.0, "max": 1000.0, "default": 20.0, "step": 0.1, "format": "%.1f"},
+            "mass_conc_pm10": {"min": 0.0, "max": 1000.0, "default": 25.0, "step": 0.1, "format": "%.1f"},
+            "num_conc_pm0_5": {"min": 0, "max": 10000, "default": 100, "step": 1, "format": "%.0f"},
+            "num_conc_pm1": {"min": 0, "max": 10000, "default": 80, "step": 1, "format": "%.0f"},
+            "num_conc_pm2_5": {"min": 0, "max": 10000, "default": 60, "step": 1, "format": "%.0f"},
+            "num_conc_pm4": {"min": 0, "max": 10000, "default": 40, "step": 1, "format": "%.0f"},
+            "num_conc_pm10": {"min": 0, "max": 10000, "default": 20, "step": 1, "format": "%.0f"},
+            "particle_size": {"min": 0.0, "max": 10.0, "default": 1.0, "step": 0.01, "format": "%.2f"},
+        }
+        
+        # Create columns for organized input
+        n_cols = 3
+        cols = st.columns(n_cols)
+        col_idx = 0
+        
+        for feature in feature_names:
+            with cols[col_idx % n_cols]:
+                config = sensor_configs.get(feature, {
+                    "min": -1000.0, "max": 1000.0, "default": 0.0, "step": 0.1, "format": "%.1f"
+                })
+                
+                # Clean up feature name for display
+                display_name = feature.replace("_", " ").title()
+                
+                input_values[feature] = st.number_input(
+                    display_name,
+                    min_value=config["min"],
+                    max_value=config["max"],
+                    value=config["default"],
+                    step=config["step"],
+                    format=config["format"],
+                    key=f"input_{feature}"
+                )
+            col_idx += 1
+        
+        # Add temporal inputs
+        st.subheader("⏰ Temporal Information")
+        
+        col1, col2, col3 = st.columns(3)
+        
+        with col1:
+            input_hour = st.slider("Hour of Day", 0, 23, 12, key="input_hour")
+        
+        with col2:
+            input_day_of_week = st.selectbox(
+                "Day of Week", 
+                ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+                index=0,
+                key="input_day_of_week"
+            )
+        
+        with col3:
+            input_day_of_period = st.number_input(
+                "Day of Analysis Period", 
+                min_value=0, 
+                max_value=params["num_days"]-1, 
+                value=0,
+                key="input_day_of_period"
+            )
+        
+        # Predict button
+        predict_button = st.form_submit_button("🔮 Predict Cluster", type="primary")
+        
+        if predict_button:
+            try:
+                # Prepare the input data
+                new_data = []
+                
+                # Sensor features
+                for feature in feature_names:
+                    new_data.append(input_values[feature])
+                
+                # Create DataFrame for preprocessing
+                new_df = pd.DataFrame([new_data], columns=feature_names)
+                
+                # Apply sensor scaling
+                new_df_scaled = pd.DataFrame(
+                    sensor_scaler.transform(new_df), 
+                    columns=feature_names
+                )
+                
+                # Add temporal features
+                day_name_to_number = {
+                    "Monday": 0, "Tuesday": 1, "Wednesday": 2, "Thursday": 3,
+                    "Friday": 4, "Saturday": 5, "Sunday": 6
+                }
+                
+                day_of_week_num = day_name_to_number[input_day_of_week]
+                is_weekend = 1 if day_of_week_num in [5, 6] else 0
+                
+                temporal_features = pd.DataFrame([[
+                    input_hour, 
+                    day_of_week_num, 
+                    is_weekend, 
+                    input_day_of_period
+                ]], columns=["hour", "day_of_week", "is_weekend", "day_of_period"])
+                
+                # Apply temporal scaling
+                temporal_features_scaled = pd.DataFrame(
+                    temporal_scaler.transform(temporal_features),
+                    columns=["hour", "day_of_week", "is_weekend", "day_of_period"]
+                )
+                
+                # Combine all features
+                all_features = pd.concat([new_df_scaled, temporal_features_scaled], axis=1)
+                
+                # Predict cluster
+                predicted_cluster = kmeans.predict(all_features)[0]
+                
+                # Calculate distances to all cluster centers
+                distances = kmeans.transform(all_features)[0]
+                
+                # Display results
+                st.success(f"✅ Prediction Complete!")
+                
+                col1, col2, col3 = st.columns(3)
+                
+                with col1:
+                    st.metric("Predicted Cluster", str(predicted_cluster))
+                
+                with col2:
+                    confidence = 1 - (distances[predicted_cluster] / distances.max())
+                    st.metric("Confidence", f"{confidence:.1%}")
+                
+                with col3:
+                    st.metric("Distance to Center", f"{distances[predicted_cluster]:.2f}")
+                
+                # Show distances to all clusters
+                st.subheader("📊 Distance to All Clusters")
+                
+                distance_data = []
+                for i, distance in enumerate(distances):
+                    is_predicted = i == predicted_cluster
+                    distance_data.append({
+                        "Cluster": str(i),
+                        "Distance": distance,
+                        "Predicted": "✅ YES" if is_predicted else "No"
+                    })
+                
+                distance_df = pd.DataFrame(distance_data)
+                distance_df = distance_df.sort_values("Distance")
+                
+                # Style the dataframe
+                def highlight_predicted(row):
+                    if row["Predicted"] == "✅ YES":
+                        return ["background-color: #90EE90"] * len(row)
+                    return [""] * len(row)
+                
+                st.dataframe(
+                    distance_df.style.apply(highlight_predicted, axis=1),
+                    use_container_width=True,
+                    hide_index=True
+                )
+                
+                # Show input summary
+                st.subheader("📋 Input Summary")
+                
+                input_summary = []
+                
+                # Sensor inputs
+                for feature in feature_names:
+                    input_summary.append({
+                        "Feature": feature.replace("_", " ").title(),
+                        "Input Value": input_values[feature],
+                        "Scaled Value": new_df_scaled[feature].iloc[0]
+                    })
+                
+                # Temporal inputs
+                input_summary.extend([
+                    {"Feature": "Hour", "Input Value": input_hour, "Scaled Value": temporal_features_scaled["hour"].iloc[0]},
+                    {"Feature": "Day of Week", "Input Value": input_day_of_week, "Scaled Value": temporal_features_scaled["day_of_week"].iloc[0]},
+                    {"Feature": "Is Weekend", "Input Value": is_weekend, "Scaled Value": temporal_features_scaled["is_weekend"].iloc[0]},
+                    {"Feature": "Day of Period", "Input Value": input_day_of_period, "Scaled Value": temporal_features_scaled["day_of_period"].iloc[0]}
+                ])
+                
+                input_summary_df = pd.DataFrame(input_summary)
+                st.dataframe(input_summary_df, use_container_width=True, hide_index=True)
+                
+                # Tips for interpretation
+                st.info("""
+                💡 **How to interpret the results:**
+                - **Predicted Cluster**: The cluster that best matches your input data
+                - **Confidence**: How certain the model is (based on distance to cluster centers)
+                - **Distance**: Lower distances indicate better matches
+                - **Scaled Values**: Your inputs after applying the same normalization used during training
+                """)
+                
+            except Exception as e:
+                st.error(f"❌ Error during prediction: {str(e)}")
+                st.exception(e)
