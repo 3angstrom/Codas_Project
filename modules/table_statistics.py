@@ -154,9 +154,28 @@ def show():
             )
         
         with col3:
+            # Generate dynamic time period options based on actual data
+            data_start_year = min_date.year
+            data_end_year = max_date.year
+            
+            # Create dynamic options
+            time_period_options = ["Custom", "Last 7 Days", "Last Month"]
+            
+            # Add the most recent complete month if we have data
+            if max_date.day > 1:  # Not the first day of month
+                prev_month = max_date.replace(day=1) - timedelta(days=1)
+                time_period_options.append(f"{prev_month.strftime('%b %Y')}")
+            
+            # Add yearly options for available years
+            for year in range(data_end_year, data_start_year - 1, -1):
+                time_period_options.append(f"All {year}")
+            
+            # Add full data range option
+            time_period_options.append("All Data")
+            
             time_period = st.selectbox(
                 "Quick Select:",
-                ["Custom", "Last 7 Days", "Last Month", "Dec 2022", "All 2022", "All 2021"],
+                time_period_options,
                 key="stats_period"
             )
         
@@ -168,15 +187,33 @@ def show():
             elif time_period == "Last Month":
                 start_date = max_date - timedelta(days=30)
                 end_date = max_date
-            elif time_period == "Dec 2022":
-                start_date = datetime(2022, 12, 1).date()
-                end_date = datetime(2022, 12, 31).date()
-            elif time_period == "All 2022":
-                start_date = datetime(2022, 1, 1).date()
-                end_date = datetime(2022, 12, 31).date()
-            elif time_period == "All 2021":
-                start_date = datetime(2021, 1, 1).date()
-                end_date = datetime(2021, 12, 31).date()
+            elif time_period == "All Data":
+                start_date = min_date
+                end_date = max_date
+            elif time_period.startswith("All "):
+                # Handle "All YYYY" format
+                year = int(time_period.split()[1])
+                start_date = datetime(year, 1, 1).date()
+                end_date = datetime(year, 12, 31).date()
+                # Ensure dates are within actual data range
+                start_date = max(start_date, min_date)
+                end_date = min(end_date, max_date)
+            elif len(time_period.split()) == 2:
+                # Handle "Mon YYYY" format (e.g., "Dec 2022")
+                try:
+                    month_year = datetime.strptime(time_period, "%b %Y").date()
+                    start_date = month_year.replace(day=1)
+                    # Get last day of month
+                    if month_year.month == 12:
+                        end_date = datetime(month_year.year + 1, 1, 1).date() - timedelta(days=1)
+                    else:
+                        end_date = datetime(month_year.year, month_year.month + 1, 1).date() - timedelta(days=1)
+                    # Ensure dates are within actual data range
+                    start_date = max(start_date, min_date)
+                    end_date = min(end_date, max_date)
+                except ValueError:
+                    # Fallback to current selection if parsing fails
+                    pass
         
         # Validate date range
         if start_date > end_date:
