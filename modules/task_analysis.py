@@ -118,40 +118,39 @@ def show():
     
     # Run analysis if button was clicked
     if st.session_state.get('run_analysis', False):
-        with st.spinner("Running cluster analysis..."):
-            try:
-                params = st.session_state.analysis_params
-                results = get_clusters_for_period(
-                    start_date=params['start_date'],
-                    num_days=params['num_days'],
-                    clusters=params['clusters'],
-                    working_hours_only=params['working_hours_only'],
-                    exclude_weekends=params['exclude_weekends']
-                )
+        try:
+            params = st.session_state.analysis_params
+            results = get_clusters_for_period(
+                start_date=params['start_date'],
+                num_days=params['num_days'],
+                clusters=params['clusters'],
+                working_hours_only=params['working_hours_only'],
+                exclude_weekends=params['exclude_weekends']
+            )
+            
+            if results[0] is not None:
+                df_pca, df_scaled, df_temporal, kmeans, pca = results
                 
-                if results[0] is not None:
-                    df_pca, df_scaled, df_temporal, kmeans, pca = results
-                    
-                    # Store results in session state
-                    st.session_state.analysis_results = {
-                        'df_pca': df_pca,
-                        'df_scaled': df_scaled,
-                        'df_temporal': df_temporal,
-                        'kmeans': kmeans,
-                        'pca': pca,
-                        'params': params
-                    }
-                    
-                    st.success("✅ Analysis completed successfully!")
-                    
-                    # Display results
-                    display_analysis_results(df_pca, df_scaled, df_temporal, kmeans, pca, params)
-                else:
-                    st.error("❌ No data found for the specified parameters. Please adjust your selection.")
-                    
-            except Exception as e:
-                st.error(f"❌ Error during analysis: {str(e)}")
-                st.exception(e)
+                # Store results in session state
+                st.session_state.analysis_results = {
+                    'df_pca': df_pca,
+                    'df_scaled': df_scaled,
+                    'df_temporal': df_temporal,
+                    'kmeans': kmeans,
+                    'pca': pca,
+                    'params': params
+                }
+                
+                st.success("✅ Analysis completed successfully!")
+                
+                # Display results
+                display_analysis_results(df_pca, df_scaled, df_temporal, kmeans, pca, params)
+            else:
+                st.error("❌ No data found for the specified parameters. Please adjust your selection.")
+                
+        except Exception as e:
+            st.error(f"❌ Error during analysis: {str(e)}")
+            st.exception(e)
         
         # Reset the analysis trigger
         st.session_state.run_analysis = False
@@ -181,102 +180,153 @@ def get_clusters_for_period(start_date, num_days=7, clusters=10, working_hours_o
     end_dt = start_dt + timedelta(days=num_days-1)
     end_date = end_dt.strftime('%Y-%m-%d')
     
+    st.subheader("🔄 Analysis Process")
     st.write(f"📅 Analyzing data for {num_days} days: {start_date} to {end_date}")
     st.write(f"🗓️ Start day: {start_dt.strftime('%A')}, End day: {end_dt.strftime('%A')}")
     
-    # Build query conditions
-    conditions = []
-    
-    # Date range condition
-    conditions.append(f"strftime('%Y-%m-%d', m.timestamp) BETWEEN '{start_date}' AND '{end_date}'")
-    
-    # Working hours condition
-    if working_hours_only:
-        st.info("🕘 Only working hours (9 AM - 5 PM) are considered.")
-        conditions.append("strftime('%H', m.timestamp) BETWEEN '09' AND '17'")
-    
-    # Weekend exclusion condition
-    if exclude_weekends:
-        st.info("📅 Weekends (Saturday and Sunday) are excluded.")
-        conditions.append("strftime('%w', m.timestamp) NOT IN ('0', '6')")
-    
-    # Combine all conditions
-    where_clause = " AND ".join(conditions)
-    
-    # Features to extract
-    features_to_use = [
-        "bme.gas_resistance",
-        "bme.pressure", 
-        "bme.temperature AS bme_temp",
-        "bme.humidity AS bme_hum",
-        "scd.co2",
-        "sps.mass_conc_pm1",
-        "sps.mass_conc_pm2_5",
-        "sps.mass_conc_pm4", 
-        "sps.mass_conc_pm10",
-        "sps.num_conc_pm0_5",
-        "sps.num_conc_pm1",
-        "sps.num_conc_pm2_5",
-        "sps.num_conc_pm4",
-        "sps.num_conc_pm10",
-        "sps.particle_size"
-    ]
-    features_joined = ", ".join(features_to_use)
-    
-    # Query for the specified period
-    query = f"""
-    SELECT m.timestamp,
-        {features_joined}
-    FROM measurements m
-    LEFT JOIN sensor_bme680 bme ON m.id = bme.measurement_id
-    LEFT JOIN sensor_scd30 scd ON m.id = scd.measurement_id
-    LEFT JOIN sensor_sps30 sps ON m.id = sps.measurement_id
-    WHERE {where_clause};
-    """
-    
-    st.write(f"🔍 Query conditions: {where_clause}")
-    
-    # Connect to database
-    db_path = os.getenv('DATABASE_PATH', 'sensor_data.db')
-    conn = sqlite3.connect(db_path)
-    
-    try:
-        df = pd.read_sql(query, conn)
+    # Step 1: Data Loading and Query Construction
+    with st.expander("📊 Step 1: Data Loading and Query Construction", expanded=False):
+        st.write("**Building database query with specified conditions:**")
         
-        if df.empty:
-            st.warning("⚠️ No data found for the specified period and conditions!")
+        # Build query conditions
+        conditions = []
+        
+        # Date range condition
+        conditions.append(f"strftime('%Y-%m-%d', m.timestamp) BETWEEN '{start_date}' AND '{end_date}'")
+        st.write(f"• Date range: {start_date} to {end_date}")
+        
+        # Working hours condition
+        if working_hours_only:
+            st.write("• Working hours filter: 9 AM - 5 PM")
+            conditions.append("strftime('%H', m.timestamp) BETWEEN '09' AND '17'")
+        else:
+            st.write("• Working hours filter: Not applied")
+        
+        # Weekend exclusion condition
+        if exclude_weekends:
+            st.write("• Weekend exclusion: Saturday and Sunday excluded")
+            conditions.append("strftime('%w', m.timestamp) NOT IN ('0', '6')")
+        else:
+            st.write("• Weekend exclusion: Not applied")
+        
+        # Combine all conditions
+        where_clause = " AND ".join(conditions)
+        
+        # Features to extract
+        features_to_use = [
+            "bme.gas_resistance",
+            "bme.pressure", 
+            "bme.temperature AS bme_temp",
+            "bme.humidity AS bme_hum",
+            "scd.co2",
+            "sps.mass_conc_pm1",
+            "sps.mass_conc_pm2_5",
+            "sps.mass_conc_pm4", 
+            "sps.mass_conc_pm10",
+            "sps.num_conc_pm0_5",
+            "sps.num_conc_pm1",
+            "sps.num_conc_pm2_5",
+            "sps.num_conc_pm4",
+            "sps.num_conc_pm10",
+            "sps.particle_size"
+        ]
+        features_joined = ", ".join(features_to_use)
+        
+        st.write(f"• Features to extract: {len(features_to_use)} sensor features")
+        st.write("• Query conditions:", where_clause)
+        
+        # Query for the specified period
+        query = f"""
+        SELECT m.timestamp,
+            {features_joined}
+        FROM measurements m
+        LEFT JOIN sensor_bme680 bme ON m.id = bme.measurement_id
+        LEFT JOIN sensor_scd30 scd ON m.id = scd.measurement_id
+        LEFT JOIN sensor_sps30 sps ON m.id = sps.measurement_id
+        WHERE {where_clause};
+        """
+        
+        # Connect to database
+        db_path = os.getenv('DATABASE_PATH', 'sensor_data.db')
+        conn = sqlite3.connect(db_path)
+        
+        try:
+            with st.spinner("Loading data from database..."):
+                df = pd.read_sql(query, conn)
+            
+            if df.empty:
+                st.error("❌ No data found for the specified period and conditions!")
+                return None, None, None, None, None
+            
+            df["timestamp"] = pd.to_datetime(df["timestamp"])
+            df.set_index("timestamp", inplace=True)
+            
+            st.success(f"✅ Data loaded successfully: {df.shape[0]:,} records with {df.shape[1]} features")
+            st.write(f"📈 Data shape: {df.shape}")
+            st.write(f"📊 Available features: {list(df.columns)}")
+            
+        except Exception as e:
+            st.error(f"❌ Error loading data: {str(e)}")
             return None, None, None, None, None
-        
-        df["timestamp"] = pd.to_datetime(df["timestamp"])
-        df.set_index("timestamp", inplace=True)
+        finally:
+            conn.close()
+    
+    # Step 2: Data Preprocessing
+    with st.expander("🧹 Step 2: Data Preprocessing", expanded=False):
+        st.write("**Cleaning and preparing data for analysis:**")
         
         # Remove missing values
         df_analysis = df.copy()
+        original_shape = df_analysis.shape
         df_analysis = df_analysis.dropna()
         
-        st.write(f"📊 Available features: {list(df_analysis.columns)}")
-        st.write(f"📈 Data shape: {df_analysis.shape}")
+        removed_rows = original_shape[0] - df_analysis.shape[0]
+        st.write(f"• Original data points: {original_shape[0]:,}")
+        st.write(f"• Removed missing values: {removed_rows:,} rows")
+        st.write(f"• Remaining data points: {df_analysis.shape[0]:,}")
         
         if df_analysis.empty:
-            st.warning("⚠️ No valid data remaining after removing missing values!")
+            st.error("❌ No valid data remaining after removing missing values!")
             return None, None, None, None, None
         
-        # Preprocessing and outlier removal
+        # Feature scaling
         features = df_analysis.columns
         scaler = StandardScaler()
         df_scaled = pd.DataFrame(scaler.fit_transform(df_analysis), 
                                columns=features, index=df_analysis.index)
         
+        st.success(f"✅ Data preprocessing completed")
+        st.write(f"• Features standardized using StandardScaler")
+        st.write(f"• All features now have mean=0 and std=1")
+    
+    # Step 3: Outlier Detection and Removal
+    with st.expander("🎯 Step 3: Outlier Detection and Removal", expanded=False):
+        st.write("**Detecting and removing outliers using z-score method:**")
+        
         # Remove outliers using z-score
         z_scores = df_scaled.apply(zscore)
-        df_no_outliers = df_scaled[(z_scores.abs() < 3).all(axis=1)]
+        outlier_mask = (z_scores.abs() >= 3).any(axis=1)
+        df_no_outliers = df_scaled[~outlier_mask]
         
-        st.write(f"🔧 Original shape: {df_scaled.shape}, After outlier removal: {df_no_outliers.shape}")
+        outliers_removed = df_scaled.shape[0] - df_no_outliers.shape[0]
+        outlier_percentage = (outliers_removed / df_scaled.shape[0]) * 100
+        
+        st.write(f"• Outlier detection threshold: |z-score| >= 3")
+        st.write(f"• Data points before outlier removal: {df_scaled.shape[0]:,}")
+        st.write(f"• Outliers detected and removed: {outliers_removed:,} ({outlier_percentage:.1f}%)")
+        st.write(f"• Data points after outlier removal: {df_no_outliers.shape[0]:,}")
+        
         df_scaled = df_no_outliers
         
         if df_scaled.empty:
-            st.warning("⚠️ No data remaining after outlier removal!")
+            st.error("❌ No data remaining after outlier removal!")
             return None, None, None, None, None
+        
+        st.success(f"✅ Outlier removal completed")
+    
+    # Step 4: Temporal Feature Engineering
+    with st.expander("⏰ Step 4: Temporal Feature Engineering", expanded=False):
+        st.write("**Adding temporal features for better clustering:**")
         
         # Add temporal features for better clustering
         df_temporal = df_scaled.copy()
@@ -294,6 +344,20 @@ def get_clusters_for_period(start_date, num_days=7, clusters=10, working_hours_o
         temporal_features = ['hour', 'day_of_week', 'is_weekend', 'day_of_period']
         df_temporal[temporal_features] = temporal_scaler.fit_transform(df_temporal[temporal_features])
         
+        st.write(f"• Temporal features added: {len(temporal_features)}")
+        st.write(f"  - Hour of day (0-23)")
+        st.write(f"  - Day of week (0-6)")
+        st.write(f"  - Weekend indicator (0/1)")
+        st.write(f"  - Day of analysis period (0-{num_days-1})")
+        st.write(f"• Temporal features normalized using StandardScaler")
+        st.write(f"• Total features for clustering: {df_temporal.shape[1]}")
+        
+        st.success(f"✅ Temporal feature engineering completed")
+    
+    # Step 5: Principal Component Analysis (PCA)
+    with st.expander("🔬 Step 5: Principal Component Analysis (PCA)", expanded=False):
+        st.write("**Reducing dimensionality using PCA for visualization:**")
+        
         # PCA for dimensionality reduction
         n_components = min(3, len(df_scaled.columns))
         pca = PCA(n_components=n_components)
@@ -302,18 +366,46 @@ def get_clusters_for_period(start_date, num_days=7, clusters=10, working_hours_o
                              columns=[f"PC{i+1}" for i in range(n_components)], 
                              index=df_scaled.index)
         
-        st.write(f"🔬 PCA explained variance ratio: {pca.explained_variance_ratio_}")
-        st.write(f"📊 Total variance explained: {sum(pca.explained_variance_ratio_):.3f}")
+        explained_variance = pca.explained_variance_ratio_
+        total_variance = sum(explained_variance)
+        
+        st.write(f"• Number of principal components: {n_components}")
+        st.write(f"• Sensor features used for PCA: {len(sensor_features)}")
+        for i, var in enumerate(explained_variance):
+            st.write(f"  - PC{i+1}: {var:.3f} ({var*100:.1f}% of variance)")
+        st.write(f"• Total variance explained: {total_variance:.3f} ({total_variance*100:.1f}%)")
+        
+        st.success(f"✅ PCA completed")
+    
+    # Step 6: K-Means Clustering
+    with st.expander("🎯 Step 6: K-Means Clustering", expanded=False):
+        st.write("**Performing K-Means clustering on sensor and temporal features:**")
         
         # Clustering using both sensor data and temporal features
         clustering_features = df_temporal
         kmeans = KMeans(n_clusters=clusters, random_state=42, n_init=10)
-        df_pca["cluster"] = kmeans.fit_predict(clustering_features).astype(str)
         
-        return df_pca, df_scaled, df_temporal, kmeans, pca
+        with st.spinner("Running K-Means clustering..."):
+            cluster_labels = kmeans.fit_predict(clustering_features)
         
-    finally:
-        conn.close()
+        df_pca["cluster"] = cluster_labels.astype(str)
+        
+        # Cluster statistics
+        cluster_counts = pd.Series(cluster_labels).value_counts().sort_index()
+        
+        st.write(f"• Number of clusters: {clusters}")
+        st.write(f"• Features used for clustering: {clustering_features.shape[1]} (sensor + temporal)")
+        st.write(f"• Clustering algorithm: K-Means with random_state=42")
+        st.write(f"• Cluster distribution:")
+        for cluster_id, count in cluster_counts.items():
+            percentage = (count / len(cluster_labels)) * 100
+            st.write(f"  - Cluster {cluster_id}: {count:,} points ({percentage:.1f}%)")
+        
+        st.success(f"✅ K-Means clustering completed")
+    
+    st.success("🎉 All analysis steps completed successfully!")
+    
+    return df_pca, df_scaled, df_temporal, kmeans, pca
 
 def display_analysis_results(df_pca, df_scaled, df_temporal, kmeans, pca, params):
     """Display the analysis results using Streamlit components."""
@@ -431,8 +523,8 @@ def create_pca_visualizations(df_pca, pca, params, cluster_color_map):
             title="Cumulative Explained Variance",
             labels={'x': 'Principal Component', 'y': 'Cumulative Explained Variance'}
         )
-        fig.add_hline(y=0.95, line_dash="dash", line_color="red", 
-                     annotation_text="95% Threshold")
+        fig.add_hline(y=0.90, line_dash="dash", line_color="red", 
+                     annotation_text="90% Threshold")
         st.plotly_chart(fig, use_container_width=True)
 
 def create_timeline_visualizations(df_pca, params, cluster_color_map):
