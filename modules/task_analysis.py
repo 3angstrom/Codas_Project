@@ -65,8 +65,8 @@ def show():
         clusters = st.slider(
             "Number of Clusters",
             min_value=2,
-            max_value=20,
-            value=10,
+            max_value=12,
+            value=8,
             help="Number of clusters to create"
         )
     
