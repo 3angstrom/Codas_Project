@@ -286,24 +286,31 @@ def show():
             )
 
             if results[0] is not None:
-                df_pca, df_scaled, df_temporal, kmeans, pca, process_results = results
+                df_pca, df_scaled, df_for_clustering, kmeans, pca, process_results, sensor_scaler, feature_names = results
 
                 # Store results in session state
                 st.session_state.analysis_results = {
                     "df_pca": df_pca,
                     "df_scaled": df_scaled,
-                    "df_temporal": df_temporal,
+                    "df_for_clustering": df_for_clustering,
                     "kmeans": kmeans,
                     "pca": pca,
                     "process_results": process_results,
                     "params": params,
+                    "scaler": sensor_scaler,
+                    "feature_names": feature_names,
                 }
 
                 st.success("✅ Analysis completed successfully!")
 
                 # Display results
                 display_analysis_results(
-                    df_pca, df_scaled, df_temporal, kmeans, pca, params, process_results
+                    df_pca, df_scaled, df_for_clustering, kmeans, pca, params, process_results
+                )
+                
+                # Add real-time cluster prediction interface
+                display_realtime_prediction_interface(
+                    kmeans, sensor_scaler, feature_names, params
                 )
             else:
                 st.error(
@@ -326,11 +333,19 @@ def show():
         display_analysis_results(
             results["df_pca"],
             results["df_scaled"],
-            results["df_temporal"],
+            results.get("df_for_clustering", results.get("df_temporal")),  # backward compatibility
             results["kmeans"],
             results["pca"],
             results["params"],
             results.get("process_results", None),
+        )
+        
+        # Add real-time cluster prediction interface
+        display_realtime_prediction_interface(
+            results["kmeans"],
+            results.get("scaler"),
+            results.get("feature_names"),
+            results["params"]
         )
     else:
         st.info(
@@ -476,6 +491,9 @@ def get_clusters_for_period(
         df_scaled = pd.DataFrame(
             scaler.fit_transform(df_analysis), columns=features, index=df_analysis.index
         )
+        
+        # Store scaler for later use
+        sensor_scaler = scaler
 
         st.success(f"✅ Data preprocessing completed")
         st.write(f"• Features standardized using StandardScaler")
@@ -508,37 +526,19 @@ def get_clusters_for_period(
 
         st.success(f"✅ Outlier removal completed")
 
-    # Step 4: Temporal Feature Engineering
-    with st.expander("⏰ Step 4: Temporal Feature Engineering", expanded=False):
-        st.write("**Adding temporal features for better clustering:**")
+    # Step 4: Prepare Data for Clustering
+    with st.expander("🔧 Step 4: Prepare Data for Clustering", expanded=False):
+        st.write("**Preparing sensor data for clustering analysis:**")
 
-        # Add temporal features for better clustering
-        df_temporal = df_scaled.copy()
+        # Use only sensor features for clustering
+        df_for_clustering = df_scaled.copy()
 
-        # Extract temporal features safely
-        timestamps = pd.Series(df_temporal.index, index=df_temporal.index)
-        df_temporal["hour"] = timestamps.dt.hour
-        df_temporal["day_of_week"] = timestamps.dt.dayofweek
-        df_temporal["is_weekend"] = df_temporal["day_of_week"].isin([5, 6]).astype(int)
-        start_date_obj = timestamps.min()
-        df_temporal["day_of_period"] = (timestamps - start_date_obj).dt.days
+        st.write(f"• Using pure sensor data for clustering")
+        st.write(f"• No temporal features added - letting data speak for itself")
+        st.write(f"• Total features for clustering: {df_for_clustering.shape[1]}")
+        st.write(f"• Features: {list(df_for_clustering.columns)}")
 
-        # Normalize temporal features
-        temporal_scaler = StandardScaler()
-        temporal_features = ["hour", "day_of_week", "is_weekend", "day_of_period"]
-        df_temporal[temporal_features] = temporal_scaler.fit_transform(
-            df_temporal[temporal_features]
-        )
-
-        st.write(f"• Temporal features added: {len(temporal_features)}")
-        st.write(f"  - Hour of day (0-23)")
-        st.write(f"  - Day of week (0-6)")
-        st.write(f"  - Weekend indicator (0/1)")
-        st.write(f"  - Day of analysis period (0-{num_days-1})")
-        st.write(f"• Temporal features normalized using StandardScaler")
-        st.write(f"• Total features for clustering: {df_temporal.shape[1]}")
-
-        st.success(f"✅ Temporal feature engineering completed")
+        st.success(f"✅ Data preparation completed")
 
     # Step 5: Principal Component Analysis (PCA)
     with st.expander("🔬 Step 5: Principal Component Analysis (PCA)", expanded=False):
@@ -569,10 +569,10 @@ def get_clusters_for_period(
 
     # Step 6: K-Means Clustering
     with st.expander("🎯 Step 6: K-Means Clustering", expanded=False):
-        st.write("**Performing K-Means clustering on sensor and temporal features:**")
+        st.write("**Performing K-Means clustering on pure sensor data:**")
 
-        # Clustering using both sensor data and temporal features
-        clustering_features = df_temporal
+        # Clustering using only sensor data
+        clustering_features = df_for_clustering
         kmeans = KMeans(n_clusters=clusters, random_state=42, n_init=10)
 
         with st.spinner("Running K-Means clustering..."):
@@ -584,9 +584,7 @@ def get_clusters_for_period(
         cluster_counts = pd.Series(cluster_labels).value_counts().sort_index()
 
         st.write(f"• Number of clusters: {clusters}")
-        st.write(
-            f"• Features used for clustering: {clustering_features.shape[1]} (sensor + temporal)"
-        )
+        st.write(f"• Features used for clustering: {clustering_features.shape[1]} (sensor only)")
         st.write(f"• Clustering algorithm: K-Means with random_state=42")
         st.write(f"• Cluster distribution:")
         for cluster_id, count in cluster_counts.items():
@@ -645,7 +643,7 @@ def get_clusters_for_period(
 
     st.success("🎉 All analysis steps completed successfully!")
 
-    return df_pca, df_scaled, df_temporal, kmeans, pca, process_results
+    return df_pca, df_scaled, df_for_clustering, kmeans, pca, process_results, sensor_scaler, features
 
 
 def display_analysis_results(
@@ -1456,26 +1454,290 @@ def create_cluster_visualizations(
                 fig.update_layout(showlegend=False)
                 st.plotly_chart(fig, use_container_width=True)
 
-        if len(top_features) >= 4:
-            col1, col2 = st.columns(2)
 
-            for idx, (feature, _) in enumerate(top_features[2:4]):
-                with col1 if idx == 0 else col2:
-                    feature_subset = feature_df[feature_df["Feature"] == feature]
+def display_realtime_prediction_interface(kmeans, sensor_scaler, feature_names, params):
+    """Display real-time cluster prediction interface for new data points."""
+    
+    # Only show if we have the required components
+    if not all([kmeans is not None, sensor_scaler is not None, feature_names is not None and len(feature_names) > 0]):
+        return
+    
+    st.divider()
+    st.header("🔮 Real-time Cluster Prediction")
+    st.markdown("Input new sensor data points to see which cluster they match closest to.")
+    
+    # Get cluster centroids and transform them back to original scale
+    cluster_centroids = kmeans.cluster_centers_
+    n_clusters = len(cluster_centroids)
+    
+    # Transform centroids back to original scale for display
+    centroids_original = sensor_scaler.inverse_transform(cluster_centroids)
+    
+    # Create dataframe with cluster centroids
+    centroids_df = pd.DataFrame(centroids_original, columns=feature_names)
+    centroids_df.index = [f"Cluster {i}" for i in range(n_clusters)]
+    
+    # Get cluster sizes from stored results to find most popular cluster
+    most_popular_cluster = 0
+    if "analysis_results" in st.session_state:
+        df_pca = st.session_state.analysis_results["df_pca"]
+        cluster_counts = df_pca["cluster"].value_counts().sort_index()
+        most_popular_cluster = int(cluster_counts.idxmax())
+    
+    # Get min/max values from the original data for realistic bounds
+    # Use the analysis results to get the original data bounds
+    data_bounds = {}
+    if "analysis_results" in st.session_state:
+        # Get original data bounds from the scaled data by inverse transforming extreme values
+        df_scaled = st.session_state.analysis_results["df_scaled"]
+        
+        for i, feature in enumerate(feature_names):
+            if feature in df_scaled.columns:
+                # Get min/max of scaled data
+                scaled_min = df_scaled[feature].min()
+                scaled_max = df_scaled[feature].max()
+                
+                # Create dummy arrays to inverse transform
+                dummy_min = np.zeros(len(feature_names))
+                dummy_max = np.zeros(len(feature_names))
+                dummy_min[i] = scaled_min
+                dummy_max[i] = scaled_max
+                
+                # Inverse transform to get original bounds
+                original_min = sensor_scaler.inverse_transform([dummy_min])[0][i]
+                original_max = sensor_scaler.inverse_transform([dummy_max])[0][i]
+                
+                data_bounds[feature] = {
+                    "min": float(original_min),
+                    "max": float(original_max),
+                    "range": float(original_max - original_min)
+                }
+    
+    # Fallback bounds if we can't get from data
+    fallback_bounds = {
+        "gas_resistance": {"min": 0.0, "max": 10000000.0, "range": 10000000.0},
+        "pressure": {"min": 900.0, "max": 1100.0, "range": 200.0},
+        "bme_temp": {"min": -10.0, "max": 50.0, "range": 60.0},
+        "bme_hum": {"min": 0.0, "max": 100.0, "range": 100.0},
+        "co2": {"min": 300.0, "max": 5000.0, "range": 4700.0},
+        "mass_conc_pm1": {"min": 0.0, "max": 1000.0, "range": 1000.0},
+        "mass_conc_pm2_5": {"min": 0.0, "max": 1000.0, "range": 1000.0},
+        "mass_conc_pm4": {"min": 0.0, "max": 1000.0, "range": 1000.0},
+        "mass_conc_pm10": {"min": 0.0, "max": 1000.0, "range": 1000.0},
+        "num_conc_pm0_5": {"min": 0.0, "max": 10000.0, "range": 10000.0},
+        "num_conc_pm1": {"min": 0.0, "max": 10000.0, "range": 10000.0},
+        "num_conc_pm2_5": {"min": 0.0, "max": 10000.0, "range": 10000.0},
+        "num_conc_pm4": {"min": 0.0, "max": 10000.0, "range": 10000.0},
+        "num_conc_pm10": {"min": 0.0, "max": 10000.0, "range": 10000.0},
+        "particle_size": {"min": 0.0, "max": 10.0, "range": 10.0},
+    }
+    
+    # Create expandable section to show cluster centroids
+    with st.expander("📊 View Cluster Centroids (Original Scale)", expanded=False):
+        st.markdown("**Cluster centroids in original sensor units:**")
+        st.dataframe(centroids_df, use_container_width=True)
+        st.info(f"💡 Most popular cluster: **Cluster {most_popular_cluster}** (used as default values below)")
+    
+    # Create input form
+    with st.form("prediction_form"):
+        st.subheader("📊 Enter Sensor Values")
+        
+        # Add option to select starting values
+        col1, col2 = st.columns([2, 1])
+        with col1:
+            st.markdown("**Choose starting values:**")
+            
+        with col2:
+            preset_option = st.selectbox(
+                "Preset Values",
+                options=[f"Cluster {i}" for i in range(n_clusters)] + ["Custom"],
+                index=most_popular_cluster,
+                help="Select cluster centroid as starting values or use custom values"
+            )
+        
+        # Get default values based on selection
+        if preset_option != "Custom":
+            cluster_idx = int(preset_option.split()[1])
+            default_values = {
+                feature: centroids_original[cluster_idx][i] 
+                for i, feature in enumerate(feature_names)
+            }
+            st.info(f"📋 Using **{preset_option}** centroid values as starting points")
+        else:
+            # Use overall reasonable defaults for custom
+            default_values = {
+                feature: centroids_original[most_popular_cluster][i] 
+                for i, feature in enumerate(feature_names)
+            }
+            st.info(f"📋 Using **Cluster {most_popular_cluster}** centroid values as starting points")
+        
+        # Create input fields for each sensor feature
+        input_values = {}
+        
+        # Generate sensor configs based on actual data bounds
+        def get_sensor_config(feature):
+            """Get sensor configuration based on actual data bounds."""
+            bounds = data_bounds.get(feature, fallback_bounds.get(feature, {
+                "min": 0.0, "max": 1000.0, "range": 1000.0
+            }))
+            
+            # Calculate appropriate step size based on range
+            range_val = bounds["range"]
+            if range_val > 10000:
+                step = 1000.0  # Ensure float type
+                format_str = "%.0f"
+            elif range_val > 1000:
+                step = 100.0  # Ensure float type
+                format_str = "%.0f"
+            elif range_val > 100:
+                step = 10.0   # Ensure float type
+                format_str = "%.0f"
+            elif range_val > 10:
+                step = 1.0    # Ensure float type
+                format_str = "%.0f"
+            elif range_val > 1:
+                step = 0.1
+                format_str = "%.1f"
+            else:
+                step = 0.01
+                format_str = "%.2f"
+            
+            return {
+                "min": float(bounds["min"]),  # Ensure float type
+                "max": float(bounds["max"]),  # Ensure float type
+                "step": step,
+                "format": format_str
+            }
+        
+        # Create columns for organized input
+        n_cols = 3
+        cols = st.columns(n_cols)
+        col_idx = 0
+        
+        for feature in feature_names:
+            with cols[col_idx % n_cols]:
+                config = get_sensor_config(feature)
+                
+                # Get default value from selected preset
+                default_value = default_values.get(feature, 0.0)
+                
+                # Clean up feature name for display
+                display_name = feature.replace("_", " ").title()
+                
+                input_values[feature] = st.number_input(
+                    display_name,
+                    min_value=config["min"],
+                    max_value=config["max"],
+                    value=float(default_value),
+                    step=config["step"],
+                    format=config["format"],
+                    key=f"input_{feature}_{preset_option}",  # Include preset in key to force update
+                    help=f"Default from {preset_option}: {default_value:.3f} | Range: {config['min']:.2f} - {config['max']:.2f}"
+                )
+            col_idx += 1
+        
+        # Predict button
+        predict_button = st.form_submit_button("🔮 Predict Cluster", type="primary")
+        
+        if predict_button:
+            try:
+                # Prepare the input data
+                new_data = []
+                
+                # Sensor features
+                for feature in feature_names:
+                    new_data.append(input_values[feature])
+                
+                # Create DataFrame for preprocessing
+                new_df = pd.DataFrame([new_data], columns=feature_names)
+                
+                # Apply sensor scaling
+                new_df_scaled = pd.DataFrame(
+                    sensor_scaler.transform(new_df), 
+                    columns=feature_names
+                )
+                
+                # Use only sensor features for prediction
+                all_features = new_df_scaled
+                
+                # Predict cluster
+                predicted_cluster = kmeans.predict(all_features)[0]
+                
+                # Calculate distances to all cluster centers
+                distances = kmeans.transform(all_features)[0]
+                
+                # Display results
+                st.success(f"✅ Prediction Complete!")
+                
+                col1, col2, col3 = st.columns(3)
+                
+                with col1:
+                    st.metric("Predicted Cluster", str(predicted_cluster))
+                
+                with col2:
+                    confidence = 1 - (distances[predicted_cluster] / distances.max())
+                    st.metric("Confidence", f"{confidence:.1%}")
+                
+                with col3:
+                    st.metric("Distance to Center", f"{distances[predicted_cluster]:.2f}")
+                
+                # Show distances to all clusters
+                st.subheader("📊 Distance to All Clusters")
+                
+                distance_data = []
+                for i, distance in enumerate(distances):
+                    is_predicted = i == predicted_cluster
+                    distance_data.append({
+                        "Cluster": str(i),
+                        "Distance": distance,
+                        "Predicted": "✅ YES" if is_predicted else "No"
+                    })
+                
+                distance_df = pd.DataFrame(distance_data)
+                distance_df = distance_df.sort_values("Distance")
+                
+                # Style the dataframe
+                def highlight_predicted(row):
+                    if row["Predicted"] == "✅ YES":
+                        return ["background-color: #90EE90"] * len(row)
+                    return [""] * len(row)
+                
+                st.dataframe(
+                    distance_df.style.apply(highlight_predicted, axis=1),
+                    use_container_width=True,
+                    hide_index=True
+                )
+                
+                # Show input summary
+                st.subheader("📋 Input Summary")
+                
+                input_summary = []
+                
+                # Sensor inputs
+                for feature in feature_names:
+                    bounds = data_bounds.get(feature, fallback_bounds.get(feature, {"min": 0, "max": 1000}))
+                    input_summary.append({
+                        "Feature": feature.replace("_", " ").title(),
+                        "Input Value": input_values[feature],
+                        "Scaled Value": new_df_scaled[feature].iloc[0],
+                        "Data Range": f"{bounds['min']:.2f} - {bounds['max']:.2f}"
+                    })
+                
+                input_summary_df = pd.DataFrame(input_summary)
+                st.dataframe(input_summary_df, use_container_width=True, hide_index=True)
+                
+                # Tips for interpretation
+                st.info("""
+                💡 **How to interpret the results:**
+                - **Predicted Cluster**: The cluster that best matches your input data
+                - **Confidence**: How certain the model is (based on distance to cluster centers)
+                - **Distance**: Lower distances indicate better matches
+                - **Scaled Values**: Your inputs after applying the same normalization used during training
+                - **Data Range**: The actual min/max values seen in the training data
+                """)
+                
+            except Exception as e:
+                st.error(f"❌ Error during prediction: {str(e)}")
+                st.exception(e)
+        
 
-                    fig = px.bar(
-                        feature_subset,
-                        x="Cluster",
-                        y="Mean_Value",
-                        title=f"{feature} by Cluster",
-                        color="Cluster",
-                        color_discrete_map={
-                            f"Cluster {cid}": cluster_color_map[str(cid)]
-                            for cid in cluster_ids
-                        },
-                        category_orders={
-                            "Cluster": [f"Cluster {cid}" for cid in sorted(cluster_ids)]
-                        },
-                    )
-                    fig.update_layout(showlegend=False)
-                    st.plotly_chart(fig, use_container_width=True)

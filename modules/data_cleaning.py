@@ -431,9 +431,18 @@ def show():
                     if lower_percentile >= upper_percentile:
                         st.error("Lower percentile must be less than upper percentile.")
                     else:
+                        # Ask the user for the IQR factor
+                        factor = st.number_input(
+                            "Enter the IQR factor for outlier detection (typically between 1.5 and 3.0):",
+                            min_value=0.0,
+                            max_value=10.0,
+                            value=2.0,
+                            step=0.1
+                        )
+
                         df, extreme_outliers = filter_extreme_iqr_outliers(
                             df, candidate_features,
-                            factor=3.0,
+                            factor=factor,
                             lower_percentile=lower_percentile,
                             upper_percentile=upper_percentile
                         )

@@ -127,6 +127,18 @@ The application will open in your default web browser at `http://localhost:8501`
 - Dynamic column selection and filtering
 - Responsive, publication-ready charts
 
+### Data Cleaning
+- Node_Id based data removal
+- Dynamic data cleaning with 3 different approaches:
+  - Hardcoded Bounds Data Cleaning: using sensor, domain knowledge
+  - SVM-Based Data Cleaning: using hardcoded bounds to train a machine learning model
+  - Weighted IQR Data Cleaning: using an interactive filtering mechanism without domain knowledge (useful for most applications).
+
+### Disruption Analysis
+- Dynamic user defined disruption analysis.
+- Expected Uptime Vs. Downtime analysis.
+- Logistic regression based irregularity analysis / node reading malfuntion.
+
 ## 🗄️ Database Requirements
 
 Your SQLite database should contain sensor data with the following characteristics:
