@@ -360,7 +360,10 @@ def show():
                 if disruptions_df.empty:
                     st.info("✅ No disruptions found.")
                 else:
-                    #st.dataframe(disruptions_df[disruptions_df["predicted_irregularity"]==False])
+                    disruptions_df['duration'] = disruptions_df['duration'].apply(
+                            lambda d: str(pd.to_timedelta(d)).split('.')[0]  # Remove microseconds
+                        )
+                    st.dataframe(disruptions_df)
                     st.markdown("""
                         ### 📏 Disruption Grouping Thresholds
 
