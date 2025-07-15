@@ -526,7 +526,8 @@ def show():
                             ORDER BY m.timestamp
                             """
                         df_day = pd.read_sql_query(query,conn)
-                        st.write(df_day.head())
+                        df_day["timestamp"] = pd.to_datetime(df_day["timestamp"])
+                        df_day = df_day[(df_day["timestamp"].dt.hour >= 9) & (df_day["timestamp"].dt.hour < 18)]
 
                         if df_day.empty:
                                 st.warning("No data found for the selected date and node.")
@@ -825,7 +826,8 @@ def show():
                             ORDER BY m.timestamp
                             """
                         df_day = pd.read_sql_query(query,conn)
-                        st.write(df_day.head())
+                        df_day["timestamp"] = pd.to_datetime(df_day["timestamp"])
+                        df_day = df_day[(df_day["timestamp"].dt.hour >= 9) & (df_day["timestamp"].dt.hour < 18)]
 
                         if df_day.empty:
                                 st.warning("No data found for the selected date and node.")
@@ -1606,7 +1608,8 @@ def show():
                             ORDER BY m.timestamp
                             """
                         df_day = pd.read_sql_query(query,conn)
-                        st.write(df_day.head())
+                        df_day["timestamp"] = pd.to_datetime(df_day["timestamp"])
+                        df_day = df_day[(df_day["timestamp"].dt.hour >= 9) & (df_day["timestamp"].dt.hour < 18)]
 
                         if df_day.empty:
                             st.warning("No data found for the selected date and node.")
@@ -1900,7 +1903,8 @@ def show():
                             ORDER BY m.timestamp
                             """
                         df_day = pd.read_sql_query(query,conn)
-                        st.write(df_day.head())
+                        df_day["timestamp"] = pd.to_datetime(df_day["timestamp"])
+                        df_day = df_day[(df_day["timestamp"].dt.hour >= 9) & (df_day["timestamp"].dt.hour < 18)]
 
                         if df_day.empty:
                             st.warning("No data found for the selected date and node.")
@@ -1938,7 +1942,7 @@ def show():
                         df_day["predicted_co2"] = model.predict(X_scaled).flatten()
 
                         # Plot
-                        fig, ax = plt.subplots(figsize=(10, 5))
+                        fig, ax = plt.subplots(figsize=(8, 6))
                         ax.plot(df_day["timestamp"], df_day["co2"], label="Actual CO₂", marker='o', linestyle='-')
                         ax.plot(df_day["timestamp"], df_day["predicted_co2"], label="Predicted CO₂", marker='x', linestyle='--')
                         ax.set_title(f"CO₂: Prediction vs Actual | Node {selected_node} | {selected_date.date()}")
