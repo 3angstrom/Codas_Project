@@ -79,7 +79,7 @@ def main():
         
         selected = option_menu(
             menu_title="Navigation",
-            options=["Home", "Database Explorer", "Table Statistics", "Query Interface", "Data Visualization", "Data Cleaning", "Disruption Analysis", "Task Analysis", "co2 Prediction","Team Info"],
+            options=["Home", "Database Explorer", "Table Statistics", "Query Interface", "Data Visualization", "Data Cleaning", "Disruption Analysis", "Task Analysis", "co2 Prediction","Node Analysis", "Team Info"],
             icons=["house", "database", "bar-chart", "terminal", "graph-up", "gear", "exclamation","search", "cpu", "people"],
             menu_icon="cast",
             default_index=0,
@@ -154,6 +154,8 @@ def main():
         show_task_analysis()
     elif selected == "co2 Prediction":
         show_co2_prediction()
+    elif selected == "Node Analysis":
+        show_node_analysis()
     elif selected == "Team Info":
         show_team_info()
 
@@ -284,6 +286,14 @@ def show_co2_prediction():
         co2_prediction.show()
     except Exception as e:
         st.error(f"Error loading co2 Prediction: {str(e)}")
+        st.code(str(e))
+
+def show_node_analysis():
+    try:
+        from modules import node_analysis
+        node_analysis.show()
+    except Exception as e:
+        st.error(f"Error loading Node Analysis: {str(e)}")
         st.code(str(e))
 
 def show_team_info():
