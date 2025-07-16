@@ -39,10 +39,10 @@ def main():
 
     st.markdown("""
         This dashboard provides detailed analysis of sensor nodes, including trends, anomalies,
-        clustering, and redundancy. Use the buttons below to explore each feature.
+        and clustering. Use the buttons below to explore each feature.
     """)
 
-    col1, col2, col3, col4 = st.columns(4)
+    col1, col2, col3 = st.columns(3)
     with col1:
         if st.button("📈 Feature Trend Viewer", use_container_width=True):
             st.session_state.analysis_page = "trend_viewer"
@@ -52,9 +52,6 @@ def main():
     with col3:
         if st.button("🔗 Clustering Analysis", use_container_width=True):
             st.session_state.analysis_page = "clustering_analysis"
-    with col4:
-        if st.button("🧠 Redundancy Analysis", use_container_width=True):
-            st.session_state.analysis_page = "redundancy_analysis"
 
     # Routing
     page = st.session_state.get("analysis_page", "trend_viewer")
@@ -67,9 +64,6 @@ def main():
     elif page == "clustering_analysis":
         from modules import clustering_analysis
         clustering_analysis.show(sensor_df)
-    elif page == "redundancy_analysis":
-        from modules import redundancy_analysis
-        redundancy_analysis.show(sensor_df)
 
 def show():
     main()
